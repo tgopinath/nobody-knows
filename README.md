@@ -1,67 +1,58 @@
 # Nobody Knows
 
-Anonymous social experiment app for Android (Expo + Supabase).
+Anonymous social experiment app (Expo, Android-first, also runs on the web).
 Core loop: **question → honest answer → unexpected result → share**.
 
-## Status
+Backend: Firebase (project `gopinath-apps`) — Auth (guest / email / Google) and the
+default Firestore database, in `nk_*` collections. There is no server code: every
+privacy and integrity rule is enforced by Firestore security rules (`firebase/nk.rules`).
 
-| Phase | State |
-|---|---|
-| 1 Foundation — Expo/TS, router, design system, Supabase schema, auth | ✅ built |
-| 2 Core — Discover, daily question, detail, answer, results, Explore, history | ✅ built |
-| 3 Social — confessions ✅, user polls (public / invite-only) ✅, share cards ✅, private groups (DB + RPCs ✅, screens ⏳) | partial |
-| 4 Engagement — streaks + badges ✅ (server), notifications ⏳, daily challenges ⏳ | partial |
-| 5 Monetization — Play Billing, AdMob | ⏳ (pricing config only) |
-| 6 Admin dashboard | ⏳ (DB functions `admin_dashboard_stats`, `admin_moderate` exist) |
-| 7 Release — Sentry, device testing, Play listing | ⏳ |
+## Privacy model (enforced by the rules, not the app)
 
-Not yet run end-to-end against a real Supabase project (needs your project keys).
+- One vote per person per question: the answer doc id is `questionId_userId`, create-only. Answers can't be edited or deleted.
+- A vote must bump the question total and that option's tally by exactly 1 in the same batch, or it's rejected.
+- Nobody can read anyone else's answers. Per-option tallies are readable only after you answered **and** the question has 20 answers (5 in private groups).
+- Poll and confession authors are stored in separate docs only the author can read.
+- Confessions with emails, phone numbers, links or @handles are rejected; risky wording is forced into moderator review. Three reports hide content.
+- Public "X% said Y" stats are re-checked against the real tallies by the rules. Seed data never contains votes.
+- 18+ only; no real names, IPs or device ids. Analytics use a random install id.
 
-## Privacy model (enforced in Postgres, not the app)
+## Shared rules — read before deploying
 
-- `answers` is readable only by its owner (RLS). Nobody else — group owners included — can read a single vote.
-- Clients have **no** insert/update/delete on answers; votes go through `submit_answer()`, which validates the option, question state, age gate and rate limit.
-- `unique (question_id, user_id)` is the final guard against duplicate votes.
-- Results come only from `get_question_results()`: you must have answered, and percentages stay hidden until the question passes its threshold (20 public, ≥5 in groups).
-- Poll authors (`questions.created_by`) and confession authors (`confession_authors`) are not readable by clients.
-- No real names, no IP/device ids. Analytics use a random install id. Account deletion keeps votes only as anonymous counts.
-- 18+ only (age confirmation required before any vote or post).
+The Firestore rules in gopinath-apps are shared with other apps. Never deploy a hand-edited file:
+
+```bash
+npm run deploy:rules   # fetches the LIVE rules, swaps only the NOBODY KNOWS block, deploys
+```
+
+`firebase/firestore.live-backup.rules` holds the live rules from just before the last merge.
 
 ## Setup
 
-1. Create a Supabase project. In **Auth → Providers** enable Email, Anonymous sign-ins and Google. Make the email template include `{{ .Token }}` (6-digit code sign-in). Add `nobodyknows://auth-callback` to redirect URLs.
-2. Apply the database:
-   ```bash
-   npx supabase link --project-ref <ref>
-   npx supabase db push
-   npx supabase db seed   # or run supabase/seed.sql in the SQL editor
-   npx supabase functions deploy delete-account
-   ```
-3. `cp .env.example .env` and fill in the URL and anon key. **Never** put the service role key in the app.
-4. Run: `npm run web` (browser) or a dev build on a phone: `npx eas-cli@latest build -p android --profile development`.
-5. Make an admin: `insert into admin_roles (user_id, role) values ('<uuid>', 'super_admin');`
-6. Schedule retention: `select cron.schedule('retention', '15 3 * * *', 'select public.run_retention()');`
+```bash
+npm install
+cp .env.example .env          # Firebase web app "Nobody Knows" config
+npm run firestore:setup       # indexes + seed (idempotent)
+npm run web                   # or an Android dev build via EAS
+```
+
+Make yourself admin (moderation): create `nk_admins/<your uid>` in the Firebase console.
+
+Google sign-in on Android needs `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`
+(the button is hidden without them). Email sign-in needs the Email/Password provider switched on.
 
 ## Tests
 
 ```bash
-npm test          # DB integrity/privacy (embedded Postgres) + unit tests
+npm test             # unit tests
+npm run test:rules   # 22 rules tests in the Firestore emulator (needs Java 21)
 npm run typecheck
 ```
 
-The DB tests run every migration and the seed in PGlite with a small Supabase auth stub
-(`supabase/tests/supabase-stub.sql`) and check: one vote per user, no direct writes,
-no reading others' answers, threshold suppression, hidden authors, group privacy,
-confession moderation, report auto-hide, poll limits, streaks.
+## Status
 
-## Layout
-
-```
-src/app/            routes (Expo Router): onboarding, sign-in, setup, (tabs)/…, question/[id], confessions, settings/*
-src/components/     design system: ui, states (empty/error/skeleton/toast/sheet), brand, question, share, report
-src/lib/            supabase client, typed api, queries, insight maths, analytics, errors
-src/theme/          tokens (color, type, spacing, radius, shadow, motion, breakpoints)
-supabase/           migrations, seed, edge function, tests
-```
-
-Seed data contains questions only — never answers. Every number shown comes from real votes.
+Done: onboarding, sign-in, setup, Discover, daily question, question detail, voting, results, Explore
+(4 sorts, categories, search), results history, profile, preferences, privacy & data export/delete,
+confessions, polls, share cards, streaks and badges.
+Not yet: group screens (rules ready), notifications, Play Billing/AdMob, admin dashboard, Sentry, app icon.
+Search scans the newest 200 questions (Firestore has no full-text search).

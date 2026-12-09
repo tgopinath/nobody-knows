@@ -184,7 +184,7 @@ export function MiniQuestionCard({ q, width }: { q: QuestionCard; width?: number
         <T variant="headline" numberOfLines={4}>{q.title}</T>
       </View>
       <Row style={{ justifyContent: 'space-between' }}>
-        <T variant="caption" tone="faint">{q.total > 0 ? `${compactCount(q.total)} answers` : 'New'}</T>
+        <T variant="caption" tone="faint">{q.total > 0 ? `${compactCount(q.total)} ${q.total === 1 ? 'answer' : 'answers'}` : 'New'}</T>
         {q.has_answered
           ? <Pill label="Answered" icon="checkmark" tone="success" />
           : <Row gap={4}><T variant="caption" tone="accent">Answer</T><Icon name="arrow-forward" size={14} color={c.accent} /></Row>}

@@ -245,7 +245,8 @@ service cloud.firestore {
           && qa.data.total == q.data.total + 1
           && ta.data.counts[d.option] == t.data.counts.get(d.option, 0) + 1;
       }
-      allow get: if nkSignedIn() && resource.data.uid == nkUid();
+      // by id, so you can check for your own answer before it exists
+      allow get: if nkSignedIn() && aid.matches('.+_' + nkUid());
       allow list: if nkSignedIn() && resource.data.uid == nkUid();
       allow create: if nkSignedIn() && nkUserReady()
         && request.resource.data.keys().hasOnly(['qid', 'uid', 'option', 'createdAt'])
@@ -309,7 +310,8 @@ service cloud.firestore {
       allow update: if false;
     }
     match /nk_reactions/{rid} {
-      allow get, list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow get: if nkSignedIn() && rid.matches('.+_' + nkUid());
+      allow list: if nkSignedIn() && resource.data.uid == nkUid();
       allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['cid', 'uid', 'type'])
         && request.resource.data.uid == nkUid() && rid == request.resource.data.cid + '_' + nkUid()
         && request.resource.data.type in ['relate', 'surprised', 'deep', 'unexpected']
@@ -325,7 +327,7 @@ service cloud.firestore {
            == get(nkPath('nk_confessions', resource.data.cid)).data.reactions[resource.data.type] - 1;
     }
     match /nk_reports/{rid} {
-      allow get: if nkSignedIn() && resource.data.uid == nkUid() || nkAdmin();
+      allow get: if nkSignedIn() && (rid.matches('.+_' + nkUid()) || nkAdmin());
       allow list: if nkAdmin();
       allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'type', 'targetId', 'reason', 'createdAt', 'status'])
         && request.resource.data.uid == nkUid()
