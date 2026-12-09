@@ -58,7 +58,8 @@
     "test:rules": "firebase-tools emulators:exec --only firestore --project demo-nobody-knows 'vitest run firebase/tests'",
     "rules:merge": "node scripts/merge-rules.mjs",
     "deploy:rules": "node scripts/merge-rules.mjs && firebase-tools deploy --only firestore:rules --project gopinath-apps",
-    "firestore:setup": "node scripts/setup-firestore.mjs"
+    "firestore:setup": "node scripts/setup-firestore.mjs",
+    "deploy:web": "sh scripts/deploy-web.sh"
   },
   "private": true
 }
