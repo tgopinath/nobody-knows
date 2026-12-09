@@ -1,0 +1,28 @@
+# Used by the Supabase CLI (`supabase start`, `supabase db push`).
+project_id = "nobody-knows"
+
+[api]
+schemas = ["public"]
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[auth]
+site_url = "nobodyknows://"
+additional_redirect_urls = ["nobodyknows://auth-callback", "http://localhost:8081/auth-callback"]
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+otp_length = 6
+
+[auth.external.google]
+enabled = true
+client_id = "env(GOOGLE_WEB_CLIENT_ID)"
+secret = "env(GOOGLE_WEB_CLIENT_SECRET)"
+skip_nonce_check = true
+
+[functions.delete-account]
+verify_jwt = true
