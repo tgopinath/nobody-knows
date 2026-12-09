@@ -90,6 +90,7 @@ export type Profile = {
 export type ReactionType = 'relate' | 'surprised' | 'deep' | 'unexpected';
 export type Confession = {
   id: string;
+  category_id?: string | null;
   content: string;
   category_name: string | null;
   reaction_counts: Record<ReactionType, number>;

@@ -6,7 +6,10 @@ import { Avatar } from '../../components/brand';
 import { Sheet, Skeleton, toast } from '../../components/states';
 import { Button, Card, Divider, Field, Icon, ListItem, Pill, Row, Screen, SectionHeader, T, type IconName } from '../../components/ui';
 import { useStats } from '../../lib/queries';
-import { supabase } from '../../lib/supabase';
+import { EmailAuthProvider, linkWithCredential } from 'firebase/auth';
+import { api } from '../../lib/api';
+import { errorMessage } from '../../lib/errors';
+import { auth } from '../../lib/firebase';
 import { useSession } from '../../stores/session';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, space } from '../../theme/tokens';
@@ -23,43 +26,31 @@ function Stat({ value, label }: { value: number | string; label: string }) {
 function SaveAccountSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const refresh = useSession((s) => s.refreshProfile);
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const send = async () => {
+  const save = async () => {
     setErr(null);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) return setErr('Enter a valid email address.');
+    if (password.length < 8) return setErr('Use at least 8 characters for your password.');
     setBusy(true);
-    const { error } = await supabase.auth.updateUser({ email: email.trim() });
-    setBusy(false);
-    if (error) setErr(error.message.includes('already') ? 'That email already has an account. Sign out and sign in with it instead.' : 'Couldn’t send the code. Try again.');
-    else setSent(true);
-  };
-  const verify = async () => {
-    setBusy(true);
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email_change' });
-    setBusy(false);
-    if (error) return setErr('That code didn’t work.');
-    await refresh();
-    toast.success('Account saved. Your history is safe.');
-    onClose();
+    try {
+      // Same account id, so answers, streak and badges carry over.
+      await linkWithCredential(auth.currentUser!, EmailAuthProvider.credential(email.trim(), password));
+      await api.updateProfile({ account_type: 'email' });
+      await refresh();
+      toast.success('Account saved. Your history is safe.');
+      onClose();
+    } catch (e) { setErr(errorMessage(e)); }
+    finally { setBusy(false); }
   };
   return (
     <Sheet visible={visible} onClose={onClose} title="Keep your history">
       <View style={{ gap: space.md }}>
-        <T tone="muted">Add an email so you can sign in on another phone. Your answers stay anonymous to everyone else.</T>
-        {!sent ? (
-          <>
-            <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" error={err} />
-            <Button label="Send code" loading={busy} onPress={send} />
-          </>
-        ) : (
-          <>
-            <Field label="6-digit code" value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6} error={err} />
-            <Button label="Verify" loading={busy} onPress={verify} />
-          </>
-        )}
+        <T tone="muted">Add an email and password so you can sign in on another phone. Your answers stay anonymous to everyone else.</T>
+        <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
+        <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" error={err} />
+        <Button label="Save my account" loading={busy} onPress={save} />
       </View>
     </Sheet>
   );
@@ -70,15 +61,7 @@ export default function Profile() {
   const profile = useSession((s) => s.profile);
   const signOut = useSession((s) => s.signOut);
   const stats = useStats();
-  const allBadges = useQuery({
-    queryKey: ['badges'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('badges').select('slug, name, description, icon, is_premium').order('is_premium');
-      if (error) throw error;
-      return data as { slug: string; name: string; description: string; icon: string; is_premium: boolean }[];
-    },
-    staleTime: Infinity,
-  });
+  const allBadges = useQuery({ queryKey: ['badges'], queryFn: api.badges, staleTime: Infinity });
   const [save, setSave] = useState(false);
   const earned = new Set(stats.data?.badges.map((b) => b.slug));
   const isGuest = profile?.account_type === 'guest';

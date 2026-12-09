@@ -18,7 +18,7 @@ import { track } from '../lib/analytics';
 import { isConfigured } from '../lib/env';
 import { useSession } from '../stores/session';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
-import { motion, space } from '../theme/tokens';
+import { motion } from '../theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -59,7 +59,6 @@ function Navigator() {
           <Stack.Screen name="settings/privacy" />
           <Stack.Screen name="settings/preferences" />
         </Stack.Protected>
-        <Stack.Screen name="auth-callback" />
       </Stack>
     </>
   );
@@ -68,9 +67,8 @@ function Navigator() {
 function MissingConfig() {
   return (
     <Screen>
-      <T variant="title">Supabase isn’t configured</T>
-      <T tone="muted">Copy .env.example to .env, fill in EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY from your Supabase project (Settings → API), then restart the dev server.</T>
-      <T tone="faint" variant="caption" style={{ marginTop: space.sm }}>Never put the service role key in the app.</T>
+      <T variant="title">Firebase isn’t configured</T>
+      <T tone="muted">Copy .env.example to .env and fill in the EXPO_PUBLIC_FIREBASE_* values from the Firebase console (Project settings → Your apps), then restart the dev server.</T>
     </Screen>
   );
 }

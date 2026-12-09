@@ -1,0 +1,1364 @@
+{
+ "config": {
+  "dailyTimezone": "Asia/Kolkata",
+  "freePublicPollsPerDay": 2,
+  "premiumPublicPollsPerDay": 10,
+  "confessionsPerDay": 5,
+  "autoHideReportCount": 3,
+  "publicMinResults": 20,
+  "groupMinResults": 5,
+  "minimumAge": 18,
+  "pricingIN": {
+   "monthly": {
+    "amount": 99,
+    "currency": "INR",
+    "sku": "nk_premium_monthly"
+   },
+   "yearly": {
+    "amount": 699,
+    "currency": "INR",
+    "sku": "nk_premium_yearly"
+   }
+  }
+ },
+ "categories": [
+  {
+   "id": "relationships",
+   "name": "Relationships",
+   "description": "Love, dating and everything in between",
+   "icon": "heart",
+   "sort": 1
+  },
+  {
+   "id": "friendship",
+   "name": "Friendship",
+   "description": "The people we choose",
+   "icon": "people",
+   "sort": 2
+  },
+  {
+   "id": "secrets",
+   "name": "Secrets",
+   "description": "Things nobody says out loud",
+   "icon": "lock-closed",
+   "sort": 3
+  },
+  {
+   "id": "psychology",
+   "name": "Psychology",
+   "description": "How our minds really work",
+   "icon": "bulb",
+   "sort": 4
+  },
+  {
+   "id": "workplace",
+   "name": "Workplace",
+   "description": "Desks, bosses and meetings",
+   "icon": "briefcase",
+   "sort": 5
+  },
+  {
+   "id": "money",
+   "name": "Money",
+   "description": "Spending, saving, pretending",
+   "icon": "wallet",
+   "sort": 6
+  },
+  {
+   "id": "family",
+   "name": "Family",
+   "description": "The people we didn't choose",
+   "icon": "home",
+   "sort": 7
+  },
+  {
+   "id": "personal-life",
+   "name": "Personal Life",
+   "description": "Habits, routines, quirks",
+   "icon": "person",
+   "sort": 8
+  },
+  {
+   "id": "social-behaviour",
+   "name": "Social Behaviour",
+   "description": "What we do around others",
+   "icon": "chatbubbles",
+   "sort": 9
+  },
+  {
+   "id": "funny-random",
+   "name": "Funny & Random",
+   "description": "Weird little truths",
+   "icon": "happy",
+   "sort": 10
+  },
+  {
+   "id": "controversial",
+   "name": "Controversial Opinions",
+   "description": "Say it. Nobody knows it's you.",
+   "icon": "flame",
+   "sort": 11
+  },
+  {
+   "id": "deep",
+   "name": "Deep Questions",
+   "description": "The 2 a.m. ones",
+   "icon": "moon",
+   "sort": 12
+  }
+ ],
+ "badges": [
+  {
+   "id": "first_answer",
+   "name": "First Truth",
+   "description": "Answered your first question",
+   "icon": "sparkles",
+   "isPremium": false,
+   "sort": 0
+  },
+  {
+   "id": "streak_3",
+   "name": "Warming Up",
+   "description": "3-day participation streak",
+   "icon": "flame",
+   "isPremium": false,
+   "sort": 1
+  },
+  {
+   "id": "streak_7",
+   "name": "Honest Week",
+   "description": "7-day participation streak",
+   "icon": "calendar",
+   "isPremium": false,
+   "sort": 2
+  },
+  {
+   "id": "streak_30",
+   "name": "Truth Teller",
+   "description": "30-day participation streak",
+   "icon": "trophy",
+   "isPremium": false,
+   "sort": 3
+  },
+  {
+   "id": "answers_10",
+   "name": "Curious Mind",
+   "description": "Answered 10 questions",
+   "icon": "eye",
+   "isPremium": false,
+   "sort": 4
+  },
+  {
+   "id": "answers_100",
+   "name": "Open Book",
+   "description": "Answered 100 questions",
+   "icon": "book",
+   "isPremium": false,
+   "sort": 5
+  },
+  {
+   "id": "first_poll",
+   "name": "Question Master",
+   "description": "Created your first poll",
+   "icon": "create",
+   "isPremium": false,
+   "sort": 6
+  },
+  {
+   "id": "first_confession",
+   "name": "Unburdened",
+   "description": "Shared your first confession",
+   "icon": "chatbubble-ellipses",
+   "isPremium": false,
+   "sort": 7
+  },
+  {
+   "id": "premium_supporter",
+   "name": "Insider",
+   "description": "Supports Nobody Knows with Premium",
+   "icon": "diamond",
+   "isPremium": true,
+   "sort": 8
+  }
+ ],
+ "questions": [
+  {
+   "cat": "friendship",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever lied to your best friend?",
+   "description": "Small lies count too.",
+   "insight": "{pct}% admitted it. You're definitely not alone.",
+   "dailyOffset": 0
+  },
+  {
+   "cat": "friendship",
+   "type": "multiple_choice",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes, definitely"
+    },
+    {
+     "id": "maybe",
+     "label": "Maybe"
+    },
+    {
+     "id": "never",
+     "label": "Never"
+    }
+   ],
+   "title": "Have you ever secretly judged your best friend?",
+   "description": "Their choices, their partner, their outfit — anything.",
+   "insight": "{pct}% of people admitted doing this.",
+   "dailyOffset": 1
+  },
+  {
+   "cat": "secrets",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever secretly disliked someone everyone else loves?",
+   "description": null,
+   "insight": "{pct}% keep this one to themselves.",
+   "dailyOffset": 2
+  },
+  {
+   "cat": "psychology",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever pretended to understand something you didn't?",
+   "description": "In a meeting, a class, a conversation.",
+   "insight": "{pct}% have nodded along without a clue.",
+   "dailyOffset": 3
+  },
+  {
+   "cat": "social-behaviour",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you ignore messages on purpose?",
+   "description": "Seen. Not replying. Not yet.",
+   "insight": "Only {pct}% say they never do this.",
+   "dailyOffset": 4
+  },
+  {
+   "cat": "friendship",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever been jealous of your closest friend?",
+   "description": null,
+   "insight": "{pct}% have felt it.",
+   "dailyOffset": 5
+  },
+  {
+   "cat": "personal-life",
+   "type": "multiple_choice",
+   "options": [
+    {
+     "id": "alone",
+     "label": "Alone"
+    },
+    {
+     "id": "people",
+     "label": "With people"
+    },
+    {
+     "id": "depends",
+     "label": "It depends"
+    }
+   ],
+   "title": "Are you happier alone or with people?",
+   "description": null,
+   "insight": "{pct}% are happiest alone.",
+   "dailyOffset": 6
+  },
+  {
+   "cat": "social-behaviour",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever judged someone based on their appearance?",
+   "description": null,
+   "insight": "{pct}% admitted it.",
+   "dailyOffset": 7
+  },
+  {
+   "cat": "family",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Is there something you would never tell your parents?",
+   "description": null,
+   "insight": "{pct}% are keeping something from their parents.",
+   "dailyOffset": 8
+  },
+  {
+   "cat": "secrets",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever pretended to like a gift?",
+   "description": null,
+   "insight": "{pct}% have faked a smile over a present.",
+   "dailyOffset": 9
+  },
+  {
+   "cat": "social-behaviour",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever ignored someone intentionally in public?",
+   "description": "Pretended not to see them.",
+   "insight": "{pct}% have pulled the invisible move.",
+   "dailyOffset": 10
+  },
+  {
+   "cat": "funny-random",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you talk to yourself?",
+   "description": "Out loud counts.",
+   "insight": "{pct}% say never — the rest of us are chatting away.",
+   "dailyOffset": 11
+  },
+  {
+   "cat": "relationships",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever checked an ex's profile after the breakup?",
+   "description": null,
+   "insight": "{pct}% have taken a look.",
+   "dailyOffset": 12
+  },
+  {
+   "cat": "workplace",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever pretended to be busy at work?",
+   "description": null,
+   "insight": "{pct}% have performed productivity.",
+   "dailyOffset": 13
+  },
+  {
+   "cat": "money",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever lied about how much something cost?",
+   "description": "Higher or lower.",
+   "insight": "{pct}% have fudged a price tag.",
+   "dailyOffset": 14
+  },
+  {
+   "cat": "relationships",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever stayed in a relationship longer than you wanted to?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "relationships",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "It's okay to read your partner's messages if you suspect something.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "relationships",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever said \"I love you\" without meaning it?",
+   "description": null,
+   "insight": "{pct}% have said it without meaning it.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "relationships",
+   "type": "rating",
+   "options": [
+    {
+     "id": "1",
+     "label": "1"
+    },
+    {
+     "id": "2",
+     "label": "2"
+    },
+    {
+     "id": "3",
+     "label": "3"
+    },
+    {
+     "id": "4",
+     "label": "4"
+    },
+    {
+     "id": "5",
+     "label": "5"
+    }
+   ],
+   "title": "How much do you trust your partner (or would you trust one)?",
+   "description": "1 = not at all, 5 = completely.",
+   "insight": null,
+   "dailyOffset": null
+  },
+  {
+   "cat": "friendship",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Do you have a friend you secretly wish you weren't friends with?",
+   "description": null,
+   "insight": "{pct}% do.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "friendship",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you cancel plans and feel relieved?",
+   "description": null,
+   "insight": "Only {pct}% never feel that relief.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "friendship",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever told a friend's secret to someone else?",
+   "description": null,
+   "insight": "{pct}% have let one slip.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "secrets",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Do you have a secret that only you know?",
+   "description": null,
+   "insight": "{pct}% carry one.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "secrets",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever read someone's diary or private messages?",
+   "description": null,
+   "insight": "{pct}% have peeked.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "secrets",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever taken credit for something you didn't do?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "psychology",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "Most people are only nice because they want something.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "psychology",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Do you rehearse conversations in your head before having them?",
+   "description": null,
+   "insight": "{pct}% rehearse.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "psychology",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you replay embarrassing moments from years ago?",
+   "description": null,
+   "insight": "Only {pct}% never do.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "psychology",
+   "type": "rating",
+   "options": [
+    {
+     "id": "1",
+     "label": "1"
+    },
+    {
+     "id": "2",
+     "label": "2"
+    },
+    {
+     "id": "3",
+     "label": "3"
+    },
+    {
+     "id": "4",
+     "label": "4"
+    },
+    {
+     "id": "5",
+     "label": "5"
+    }
+   ],
+   "title": "How well do people really know you?",
+   "description": "1 = not at all, 5 = completely.",
+   "insight": null,
+   "dailyOffset": null
+  },
+  {
+   "cat": "workplace",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever called in sick when you weren't?",
+   "description": null,
+   "insight": "{pct}% have taken a \"sick\" day.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "workplace",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "Most meetings could have been a message.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "workplace",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever disliked a colleague everyone else likes?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "workplace",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Would you take a job you hate for double the salary?",
+   "description": null,
+   "insight": "{pct}% would.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "money",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever hidden a purchase from your family or partner?",
+   "description": null,
+   "insight": "{pct}% have hidden one.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "money",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "Money can buy happiness.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "money",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever pretended to have less money to avoid paying?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "money",
+   "type": "multiple_choice",
+   "options": [
+    {
+     "id": "lt1",
+     "label": "Under a month"
+    },
+    {
+     "id": "1to6",
+     "label": "1–6 months"
+    },
+    {
+     "id": "gt6",
+     "label": "Over 6 months"
+    },
+    {
+     "id": "none",
+     "label": "I'd be stuck right away"
+    }
+   ],
+   "title": "If your income stopped today, how long could you last?",
+   "description": null,
+   "insight": null,
+   "dailyOffset": null
+  },
+  {
+   "cat": "family",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Do you have a favourite parent?",
+   "description": null,
+   "insight": "{pct}% do.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "family",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever felt like the least favourite sibling?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "family",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you pretend to be fine when family asks how you are?",
+   "description": null,
+   "insight": "Only {pct}% never pretend.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "personal-life",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever re-worn clothes because you were too lazy to do laundry?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "personal-life",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you check your phone within five minutes of waking up?",
+   "description": null,
+   "insight": "Only {pct}% never do.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "personal-life",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever lied about having read a book or watched a film?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "social-behaviour",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever stalked someone's profile you just met?",
+   "description": null,
+   "insight": "{pct}% have done some research.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "social-behaviour",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever faked a phone call to avoid someone?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "social-behaviour",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you pretend to be busy so you don't have to talk to anyone?",
+   "description": null,
+   "insight": "Only {pct}% never do this.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "funny-random",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever waved back at someone who wasn't waving at you?",
+   "description": null,
+   "insight": "{pct}% have lived this.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "funny-random",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever laughed at a joke you didn't get?",
+   "description": null,
+   "insight": "{pct}% have.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "funny-random",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Have you ever eaten food that fell on the floor?",
+   "description": null,
+   "insight": "{pct}% believe in the five-second rule.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "funny-random",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Do you sing in the shower?",
+   "description": null,
+   "insight": "{pct}% do.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "controversial",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "Pineapple belongs on pizza.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "controversial",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "It's fine to not want children.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "controversial",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "Social media does more harm than good.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "controversial",
+   "type": "agree_disagree",
+   "options": [
+    {
+     "id": "agree",
+     "label": "Agree"
+    },
+    {
+     "id": "neutral",
+     "label": "Not sure"
+    },
+    {
+     "id": "disagree",
+     "label": "Disagree"
+    }
+   ],
+   "title": "Arranged marriages can work better than love marriages.",
+   "description": null,
+   "insight": "{pct}% agree.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "deep",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Are you living the life you imagined at 15?",
+   "description": null,
+   "insight": "{pct}% say yes.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "deep",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "Is there someone you never got to say sorry to?",
+   "description": null,
+   "insight": "{pct}% have someone.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "deep",
+   "type": "frequency",
+   "options": [
+    {
+     "id": "never",
+     "label": "Never"
+    },
+    {
+     "id": "sometimes",
+     "label": "Sometimes"
+    },
+    {
+     "id": "often",
+     "label": "Often"
+    }
+   ],
+   "title": "Do you feel lonely even when you're around people?",
+   "description": null,
+   "insight": "Only {pct}% never feel this.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "deep",
+   "type": "yes_no",
+   "options": [
+    {
+     "id": "yes",
+     "label": "Yes"
+    },
+    {
+     "id": "no",
+     "label": "No"
+    }
+   ],
+   "title": "If you could restart your life, would you?",
+   "description": null,
+   "insight": "{pct}% would.",
+   "dailyOffset": null
+  },
+  {
+   "cat": "deep",
+   "type": "rating",
+   "options": [
+    {
+     "id": "1",
+     "label": "1"
+    },
+    {
+     "id": "2",
+     "label": "2"
+    },
+    {
+     "id": "3",
+     "label": "3"
+    },
+    {
+     "id": "4",
+     "label": "4"
+    },
+    {
+     "id": "5",
+     "label": "5"
+    }
+   ],
+   "title": "How happy are you, honestly?",
+   "description": "1 = not at all, 5 = very.",
+   "insight": null,
+   "dailyOffset": null
+  }
+ ]
+}

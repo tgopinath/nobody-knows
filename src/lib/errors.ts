@@ -22,11 +22,25 @@ const messages: Record<string, string> = {
   not_group_member: 'You’re not in that group.',
   invalid_code: 'That code doesn’t match any group.',
   group_full: 'That group is full.',
+  vote_rejected: 'That vote didn\u2019t go through. Check your connection and try again.',
+  poll_rejected: 'That poll couldn\u2019t be saved. Check the question and options and try again.',
+  confession_rejected: 'That confession couldn\u2019t be posted. Remove any personal details and try again.',
+  requires_recent_login: 'For your safety, sign out and sign in again, then delete your account.',
+  'auth/invalid-credential': 'Wrong email or password.',
+  'auth/wrong-password': 'Wrong email or password.',
+  'auth/user-not-found': 'No account with that email yet — tap Create account.',
+  'auth/email-already-in-use': 'That email already has an account. Sign in instead.',
+  'auth/credential-already-in-use': 'That email already has an account. Sign out and sign in with it instead.',
+  'auth/weak-password': 'Use at least 8 characters for your password.',
+  'auth/too-many-requests': 'Too many attempts. Wait a minute and try again.',
+  'auth/operation-not-allowed': 'This sign-in method isn\u2019t switched on yet.',
+  'permission-denied': 'That action isn\u2019t allowed.',
+  unavailable: 'You seem to be offline. Check your connection and try again.',
   group_limit_reached: 'You’ve reached the number of groups you can own.',
 };
 
 export function errorMessage(e: unknown): string {
-  const raw = (e as { message?: string })?.message ?? String(e ?? '');
+  const raw = `${(e as { code?: string })?.code ?? ''} ${(e as { message?: string })?.message ?? String(e ?? '')}`;
   for (const key of Object.keys(messages)) if (raw.includes(key)) return messages[key];
   if (/network|fetch|Failed to fetch/i.test(raw)) return 'You seem to be offline. Check your connection and try again.';
   return 'Something went wrong. Please try again.';

@@ -31,20 +31,24 @@ export function useResults(q: Pick<QuestionCard, 'id' | 'has_answered'> | null |
 }
 
 export function useExplore(sort: SortKey, category: string | null, search: string, pageSize = 20) {
+  type Page = Awaited<ReturnType<typeof api.explore>>;
   return useInfiniteQuery({
     queryKey: keys.explore(sort, category, search),
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) => api.explore({ sort, category, search: search || null, limit: pageSize, offset: pageParam }),
-    getNextPageParam: (last, all) => (last.length < pageSize ? undefined : all.length * pageSize),
+    initialPageParam: null as Page | null,
+    queryFn: ({ pageParam }) => api.explore({ sort, category, search: search || null, limit: pageSize, cursor: pageParam?.cursor ?? null, fill: pageParam?.fill }),
+    getNextPageParam: (last) => (last.cursor ? last : undefined),
+    select: (d) => ({ ...d, pages: d.pages.map((p) => p.items) }),
   });
 }
 
 export function useHistory(pageSize = 20) {
+  type Page = Awaited<ReturnType<typeof api.history>>;
   return useInfiniteQuery({
     queryKey: keys.history,
-    initialPageParam: 0,
+    initialPageParam: null as Page['cursor'],
     queryFn: ({ pageParam }) => api.history(pageSize, pageParam),
-    getNextPageParam: (last, all) => (last.length < pageSize ? undefined : all.length * pageSize),
+    getNextPageParam: (last) => last.cursor ?? undefined,
+    select: (d) => ({ ...d, pages: d.pages.map((p) => p.items) }),
   });
 }
 

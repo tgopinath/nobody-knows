@@ -1,0 +1,395 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── AADU PULI AATTAM (begin) — collections prefixed apa_.
+    // Clients only read; every game write goes through the /api/game function
+    // (firebase-admin). A user may update only their own presence fields.
+    match /apa_users/{uid} {
+      allow read: if request.auth != null;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen', 'matchRoom'])
+        && (!('lastSeen' in request.resource.data) || request.resource.data.lastSeen is int)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['matchRoom']) || request.resource.data.matchRoom == null);
+    }
+    match /apa_rooms/{id} {
+      allow read: if request.auth != null;
+    }
+    match /apa_invites/{id} {
+      allow read: if request.auth != null && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+    }
+    // ── AADU PULI AATTAM (end)
+
+
+    // ── WATER SORT BATTLE (begin) — all game data lives in wsb_* collections.
+    // Every write and every read except a player's own event inbox goes through the
+    // Vercel API (firebase-admin bypasses rules). Clients may only listen to their inbox.
+    match /wsb_inbox/{uid}/ev/{id} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+    // ── WATER SORT BATTLE (end)
+
+    // ── NOBODY KNOWS (begin) — every collection is prefixed nk_.
+    // No server code: every privacy and integrity rule below is enforced here.
+    // • nk_answers is readable only by its owner; one doc per user per question
+    //   (id = qid_uid), create-only, so a vote can never be cast twice or changed.
+    // • A vote must atomically bump the question total and that option's tally by
+    //   exactly 1 in the same batch.
+    // • Per-option tallies are readable only after you answered AND the question
+    //   has reached its privacy threshold.
+    // • Poll and confession authors live in separate docs only the author can read.
+    function nkSignedIn() { return request.auth != null; }
+    function nkUid() { return request.auth.uid; }
+    function nkPath(coll, id) { return /databases/$(database)/documents/$(coll)/$(id); }
+    function nkAdmin() { return nkSignedIn() && exists(nkPath('nk_admins', nkUid())); }
+    function nkToday() { return math.floor((request.time.toMillis() + 19800000) / 86400000); } // IST day index
+    function nkUserReady() {
+      let u = get(nkPath('nk_users', nkUid()));
+      return u != null && u.data.get('ageConfirmedAt', null) != null && u.data.get('suspended', false) == false;
+    }
+    function nkPremium() { return exists(nkPath('nk_premium', nkUid())); }
+    function nkMember(gid) { return gid is string && exists(/databases/$(database)/documents/nk_groups/$(gid)/members/$(nkUid())); }
+    function nkCanView(q) {
+      return (q.status in ['published', 'expired'] && q.visibility in ['public', 'invite_only'])
+        || (q.status in ['published', 'expired'] && q.visibility == 'group' && nkMember(q.get('groupId', null)));
+    }
+    function nkAnswerPath(qid) { return nkPath('nk_answers', qid + '_' + nkUid()); }
+    function nkPII(s) {
+      return s.matches('(?is).*([a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}|https?://|www\\.|(^|\\s)@[a-z0-9_.]{3,}|\\+?[0-9][0-9 ().-]{8,}[0-9]).*');
+    }
+    function nkRisky(s) {
+      return s.matches('(?is).*\\b(kill|murder|shoot|stab|bomb|rape|suicide|die|slut|whore)\\b.*')
+        || s.matches('(?s).*\\b(my|our) (boss|manager|teacher|friend|ex|neighbou?r|colleague) [A-Z][a-z]{2,}.*');
+    }
+    function nkOptOk(opts, i) {
+      return opts.size() <= i
+        || (opts[i].keys().hasOnly(['id', 'label']) && opts[i].id == 'o' + string(i + 1)
+            && opts[i].label is string && opts[i].label.size() >= 1 && opts[i].label.size() <= 60);
+    }
+    function nkDayCounter(field, dayField, max) {
+      // the user doc's per-day counter must go up by exactly one (or start at 1 on a new day) and stay under max
+      let before = get(nkPath('nk_users', nkUid())).data;
+      let after = getAfter(nkPath('nk_users', nkUid())).data;
+      return after.get(dayField, -1) == nkToday()
+        && after.get(field, 0) == (before.get(dayField, -1) == nkToday() ? before.get(field, 0) + 1 : 1)
+        && after.get(field, 0) <= max;
+    }
+
+    match /nk_config/{id} {
+      allow read: if true;
+      allow write: if nkAdmin();
+    }
+    match /nk_categories/{id} {
+      allow read: if true;
+      allow write: if nkAdmin();
+    }
+    match /nk_badges/{id} {
+      allow read: if true;
+      allow write: if nkAdmin();
+    }
+    match /nk_admins/{uid} {
+      allow get: if nkSignedIn() && nkUid() == uid;
+      allow list, write: if false; // granted from the console only
+    }
+    match /nk_premium/{uid} {
+      allow get: if nkSignedIn() && nkUid() == uid;
+      allow list: if nkAdmin();
+      allow write: if nkAdmin(); // Play Billing verification will write this later
+    }
+
+    // ---- profiles -----------------------------------------------------------
+    match /nk_users/{uid} {
+      function ownFieldsOk(d) {
+        return d.keys().hasOnly(['nickname', 'avatarSeed', 'country', 'language', 'accountType', 'ageConfirmedAt',
+                                 'onboardedAt', 'notificationPrefs', 'blockedCategoryIds', 'createdAt', 'streak', 'badges',
+                                 'pollDay', 'pollCount', 'confDay', 'confCount', 'suspended'])
+          && (!('nickname' in d) || d.nickname == null || (d.nickname is string && d.nickname.matches('^[A-Za-z0-9 _.-]{2,24}$')))
+          && (!('country' in d) || d.country == null || (d.country is string && d.country.matches('^[A-Z]{2}$')))
+          && (!('language' in d) || (d.language is string && d.language.size() <= 5))
+          && (!('blockedCategoryIds' in d) || (d.blockedCategoryIds is list && d.blockedCategoryIds.size() <= 20))
+          && (!('badges' in d) || (d.badges is list && d.badges.size() <= 30));
+      }
+      allow get: if nkSignedIn() && nkUid() == uid || nkAdmin();
+      allow list: if nkAdmin();
+      allow create: if nkSignedIn() && nkUid() == uid && ownFieldsOk(request.resource.data)
+        && request.resource.data.get('suspended', false) == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if (nkSignedIn() && nkUid() == uid && ownFieldsOk(request.resource.data)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['suspended', 'createdAt'])
+          && (resource.data.get('ageConfirmedAt', null) == null
+              || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ageConfirmedAt'])))
+        || nkAdmin();
+      allow delete: if nkSignedIn() && nkUid() == uid;
+    }
+
+    // ---- questions ----------------------------------------------------------
+    match /nk_questions/{qid} {
+      function threshold() { return resource.data.minResults; }
+      function voterBump() {
+        let d = request.resource.data;
+        return d.diff(resource.data).affectedKeys().hasOnly(['total', 'trendDay', 'trendCount'])
+          && d.total == resource.data.total + 1
+          && d.trendDay == nkToday()
+          && d.trendCount == (resource.data.get('trendDay', -1) == nkToday() ? resource.data.get('trendCount', 0) + 1 : 1)
+          && !exists(nkAnswerPath(qid)) && existsAfter(nkAnswerPath(qid));
+      }
+      // Public "X% said Y" stat: must match the real tallies exactly.
+      function topStat() {
+        let d = request.resource.data;
+        let counts = get(nkPath('nk_tallies', qid)).data.counts;
+        let ids = resource.data.optionIds;
+        let top = counts.get(d.topOption, 0);
+        return d.diff(resource.data).affectedKeys().hasOnly(['topOption', 'topPct', 'statTotal'])
+          && exists(nkAnswerPath(qid))
+          && resource.data.total >= threshold()
+          && d.statTotal == resource.data.total
+          && d.topOption in ids
+          && d.topPct == math.round(float(top) * 100.0 / float(resource.data.total))
+          && (ids.size() <= 0 || counts.get(ids[0], 0) <= top)
+          && (ids.size() <= 1 || counts.get(ids[1], 0) <= top)
+          && (ids.size() <= 2 || counts.get(ids[2], 0) <= top)
+          && (ids.size() <= 3 || counts.get(ids[3], 0) <= top)
+          && (ids.size() <= 4 || counts.get(ids[4], 0) <= top)
+          && (ids.size() <= 5 || counts.get(ids[5], 0) <= top);
+      }
+      function shareBump() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shareCount'])
+          && request.resource.data.shareCount == resource.data.get('shareCount', 0) + 1;
+      }
+      function reportBump() {
+        let d = request.resource.data;
+        let rp = nkPath('nk_reports', 'question_' + qid + '_' + nkUid());
+        return d.diff(resource.data).affectedKeys().hasOnly(['reportCount', 'status'])
+          && d.reportCount == resource.data.get('reportCount', 0) + 1
+          && !exists(rp) && existsAfter(rp)
+          && (d.status == resource.data.status
+              || (resource.data.status == 'published' && d.status == 'pending_review' && d.reportCount >= 3 && !resource.data.isOfficial));
+      }
+      function pollCreate() {
+        let d = request.resource.data;
+        let author = getAfter(nkPath('nk_pollAuthors', qid));
+        return nkUserReady()
+          && d.keys().hasOnly(['title', 'titleLower', 'description', 'categoryId', 'categoryName', 'categoryIcon', 'type',
+                               'options', 'optionIds', 'status', 'visibility', 'groupId', 'isOfficial', 'isPremium', 'isDaily',
+                               'dailyDate', 'minResults', 'insightTemplate', 'total', 'trendDay', 'trendCount', 'shareCount',
+                               'reportCount', 'number', 'createdAt', 'publishedAt', 'expiresAt'])
+          && d.title is string && d.title.size() >= 8 && d.title.size() <= 200 && !nkPII(d.title)
+          && d.titleLower == d.title.lower()
+          && (d.description == null || (d.description is string && d.description.size() <= 500 && !nkPII(d.description)))
+          && exists(nkPath('nk_categories', d.categoryId))
+          && d.type in ['yes_no', 'multiple_choice', 'rating', 'agree_disagree', 'frequency']
+          && d.options is list && d.options.size() >= 2 && d.options.size() <= 6
+          && nkOptOk(d.options, 0) && nkOptOk(d.options, 1) && nkOptOk(d.options, 2)
+          && nkOptOk(d.options, 3) && nkOptOk(d.options, 4) && nkOptOk(d.options, 5)
+          && d.optionIds.size() == d.options.size() && d.optionIds[0] == 'o1'
+          && (d.optionIds.size() <= 2 || d.optionIds[2] == 'o3')
+          && d.visibility in ['public', 'invite_only', 'group']
+          && d.status == (d.visibility == 'public' ? 'pending_review' : 'published')
+          && d.isOfficial == false && d.isPremium == false && d.isDaily == false && d.dailyDate == null
+          && d.minResults == (d.visibility == 'group' ? 5 : 20)
+          && d.insightTemplate == null
+          && d.total == 0 && d.trendCount == 0 && d.trendDay == 0 && d.shareCount == 0 && d.reportCount == 0
+          && d.number == 0 && d.createdAt == request.time
+          && d.publishedAt == (d.status == 'published' ? request.time : null)
+          && d.expiresAt is timestamp && d.expiresAt > request.time && d.expiresAt <= request.time + duration.value(31, 'd')
+          && (d.visibility != 'group' || nkMember(d.groupId))
+          && (d.visibility == 'group' || d.groupId == null)
+          && author != null && author.data.uid == nkUid()
+          && (d.visibility != 'public' || nkDayCounter('pollCount', 'pollDay', nkPremium() ? 10 : 2));
+      }
+
+      allow get: if nkSignedIn() && (nkCanView(resource.data) || nkAdmin()
+        || (exists(nkPath('nk_pollAuthors', qid)) && get(nkPath('nk_pollAuthors', qid)).data.uid == nkUid()));
+      // list queries must filter status == published and visibility == public
+      allow list: if (nkSignedIn() && resource.data.status == 'published' && resource.data.visibility == 'public') || nkAdmin();
+      allow create: if nkAdmin() || (nkSignedIn() && pollCreate());
+      allow update: if nkAdmin() || (nkSignedIn() && nkCanView(resource.data)
+        && (voterBump() || topStat() || shareBump() || reportBump()));
+      allow delete: if nkAdmin();
+    }
+
+    match /nk_pollAuthors/{qid} {
+      allow get, list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'createdAt', 'title'])
+        && request.resource.data.uid == nkUid() && request.resource.data.createdAt == request.time
+        && existsAfter(nkPath('nk_questions', qid)) && !exists(nkPath('nk_questions', qid));
+      allow delete: if nkSignedIn() && resource.data.uid == nkUid(); // account deletion leaves the poll anonymous
+      allow update: if false;
+    }
+
+    match /nk_tallies/{qid} {
+      allow get: if nkSignedIn() && (nkAdmin() || (exists(nkAnswerPath(qid))
+        && get(nkPath('nk_questions', qid)).data.total >= get(nkPath('nk_questions', qid)).data.minResults));
+      allow list: if nkAdmin();
+      allow create: if nkAdmin() || (nkSignedIn() && request.resource.data.keys().hasOnly(['counts'])
+        && request.resource.data.counts == {} && !exists(nkPath('nk_questions', qid)) && existsAfter(nkPath('nk_questions', qid)));
+      allow update: if nkSignedIn() && !exists(nkAnswerPath(qid)) && existsAfter(nkAnswerPath(qid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['counts'])
+        && request.resource.data.counts.diff(resource.data.counts).affectedKeys().hasOnly([getAfter(nkAnswerPath(qid)).data.option])
+        && request.resource.data.counts[getAfter(nkAnswerPath(qid)).data.option]
+           == resource.data.counts.get(getAfter(nkAnswerPath(qid)).data.option, 0) + 1;
+      allow delete: if nkAdmin();
+    }
+
+    match /nk_answers/{aid} {
+      function voteOk(d) {
+        let q = get(nkPath('nk_questions', d.qid));
+        let qa = getAfter(nkPath('nk_questions', d.qid));
+        let t = get(nkPath('nk_tallies', d.qid));
+        let ta = getAfter(nkPath('nk_tallies', d.qid));
+        return q != null && q.data.status == 'published' && nkCanView(q.data)
+          && (q.data.get('expiresAt', null) == null || q.data.expiresAt > request.time)
+          && d.option in q.data.optionIds
+          && (!q.data.get('isPremium', false) || nkPremium())
+          && qa.data.total == q.data.total + 1
+          && ta.data.counts[d.option] == t.data.counts.get(d.option, 0) + 1;
+      }
+      allow get: if nkSignedIn() && resource.data.uid == nkUid();
+      allow list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow create: if nkSignedIn() && nkUserReady()
+        && request.resource.data.keys().hasOnly(['qid', 'uid', 'option', 'createdAt'])
+        && request.resource.data.uid == nkUid()
+        && aid == request.resource.data.qid + '_' + nkUid()
+        && request.resource.data.createdAt == request.time
+        && voteOk(request.resource.data);
+      allow update, delete: if false; // answers are locked
+    }
+
+    // ---- confessions --------------------------------------------------------
+    match /nk_confessions/{cid} {
+      function confCreate() {
+        let d = request.resource.data;
+        let author = getAfter(nkPath('nk_confessionAuthors', cid));
+        return nkUserReady()
+          && d.keys().hasOnly(['content', 'categoryId', 'categoryName', 'status', 'reactions', 'reportCount', 'createdAt'])
+          && d.content is string && d.content.size() >= 10 && d.content.size() <= 500
+          && !nkPII(d.content)
+          && d.status == (nkRisky(d.content) ? 'pending' : 'approved')
+          && (d.categoryId == null || exists(nkPath('nk_categories', d.categoryId)))
+          && d.reactions == {'relate': 0, 'surprised': 0, 'deep': 0, 'unexpected': 0}
+          && d.reportCount == 0 && d.createdAt == request.time
+          && author != null && author.data.uid == nkUid()
+          && nkDayCounter('confCount', 'confDay', 5);
+      }
+      function reactionChange() {
+        let rp = nkPath('nk_reactions', cid + '_' + nkUid());
+        let before = exists(rp) ? get(rp).data.type : '';
+        let after = existsAfter(rp) ? getAfter(rp).data.type : '';
+        let r0 = resource.data.reactions;
+        let r1 = request.resource.data.reactions;
+        let changed = r1.diff(r0).affectedKeys();
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && before != after
+          && (before == '' || (r1[before] == r0[before] - 1 && changed.hasAny([before])))
+          && (after == '' || (r1[after] == r0[after] + 1 && changed.hasAny([after])))
+          && changed.size() == (before == '' || after == '' ? 1 : 2);
+      }
+      function reportBump() {
+        let d = request.resource.data;
+        let rp = nkPath('nk_reports', 'confession_' + cid + '_' + nkUid());
+        return d.diff(resource.data).affectedKeys().hasOnly(['reportCount', 'status'])
+          && d.reportCount == resource.data.reportCount + 1
+          && !exists(rp) && existsAfter(rp)
+          && (d.status == resource.data.status
+              || (resource.data.status == 'approved' && d.status == 'under_review' && d.reportCount >= 3));
+      }
+      allow get: if nkSignedIn() && (resource.data.status == 'approved' || nkAdmin());
+      allow list: if nkSignedIn() && (resource.data.status == 'approved' || nkAdmin());
+      allow create: if nkSignedIn() && confCreate();
+      allow update: if nkAdmin() || (nkSignedIn() && nkUserReady() && resource.data.status == 'approved' && (reactionChange() || reportBump()));
+      allow delete: if nkAdmin();
+    }
+    match /nk_confessionAuthors/{cid} {
+      allow get, list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == nkUid() && request.resource.data.createdAt == request.time
+        && existsAfter(nkPath('nk_confessions', cid)) && !exists(nkPath('nk_confessions', cid));
+      allow delete: if nkSignedIn() && resource.data.uid == nkUid();
+      allow update: if false;
+    }
+    match /nk_reactions/{rid} {
+      allow get, list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['cid', 'uid', 'type'])
+        && request.resource.data.uid == nkUid() && rid == request.resource.data.cid + '_' + nkUid()
+        && request.resource.data.type in ['relate', 'surprised', 'deep', 'unexpected']
+        && getAfter(nkPath('nk_confessions', request.resource.data.cid)).data.reactions[request.resource.data.type]
+           == get(nkPath('nk_confessions', request.resource.data.cid)).data.reactions[request.resource.data.type] + 1;
+      allow update: if nkSignedIn() && resource.data.uid == nkUid()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type'])
+        && request.resource.data.type in ['relate', 'surprised', 'deep', 'unexpected']
+        && getAfter(nkPath('nk_confessions', resource.data.cid)).data.reactions[request.resource.data.type]
+           == get(nkPath('nk_confessions', resource.data.cid)).data.reactions[request.resource.data.type] + 1;
+      allow delete: if nkSignedIn() && resource.data.uid == nkUid()
+        && getAfter(nkPath('nk_confessions', resource.data.cid)).data.reactions[resource.data.type]
+           == get(nkPath('nk_confessions', resource.data.cid)).data.reactions[resource.data.type] - 1;
+    }
+    match /nk_reports/{rid} {
+      allow get: if nkSignedIn() && resource.data.uid == nkUid() || nkAdmin();
+      allow list: if nkAdmin();
+      allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'type', 'targetId', 'reason', 'createdAt', 'status'])
+        && request.resource.data.uid == nkUid()
+        && request.resource.data.type in ['question', 'confession']
+        && rid == request.resource.data.type + '_' + request.resource.data.targetId + '_' + nkUid()
+        && request.resource.data.reason in ['personal_info', 'harassment', 'threat', 'hate', 'sexual', 'accusation', 'spam', 'other']
+        && request.resource.data.status == 'open' && request.resource.data.createdAt == request.time;
+      allow update, delete: if nkAdmin();
+    }
+
+    // ---- private groups -----------------------------------------------------
+    match /nk_groupCodes/{code} {
+      allow get: if nkSignedIn();
+      allow list: if false;
+      allow create: if nkSignedIn() && code.matches('^[A-Z0-9]{8}$')
+        && request.resource.data.keys().hasOnly(['gid'])
+        && getAfter(nkPath('nk_groups', request.resource.data.gid)).data.code == code
+        && !exists(nkPath('nk_groups', request.resource.data.gid));
+      allow update, delete: if false;
+    }
+    match /nk_groups/{gid} {
+      allow get: if nkSignedIn() && (nkMember(gid) || nkAdmin());
+      allow list: if false;
+      allow create: if nkSignedIn() && nkUserReady()
+        && request.resource.data.keys().hasOnly(['name', 'code', 'ownerUid', 'minResults', 'memberCount', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 40
+        && !nkPII(request.resource.data.name)
+        && request.resource.data.ownerUid == nkUid() && request.resource.data.minResults == 5
+        && request.resource.data.memberCount == 1 && request.resource.data.createdAt == request.time
+        && existsAfter(nkPath('nk_groupCodes', request.resource.data.code))
+        && existsAfter(/databases/$(database)/documents/nk_groups/$(gid)/members/$(nkUid()));
+      // member count follows joins and leaves exactly
+      allow update: if nkSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount'])
+        && ((request.resource.data.memberCount == resource.data.memberCount + 1
+             && !nkMember(gid) && existsAfter(/databases/$(database)/documents/nk_groups/$(gid)/members/$(nkUid())))
+         || (request.resource.data.memberCount == resource.data.memberCount - 1
+             && nkMember(gid) && !existsAfter(/databases/$(database)/documents/nk_groups/$(gid)/members/$(nkUid()))));
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if nkSignedIn() && nkMember(gid);
+        allow create: if nkSignedIn() && nkUid() == uid && nkUserReady()
+          && request.resource.data.keys().hasOnly(['nickname', 'avatarSeed', 'role', 'joinedAt', 'code'])
+          && request.resource.data.joinedAt == request.time
+          && (request.resource.data.nickname == null || request.resource.data.nickname.matches('^[A-Za-z0-9 _.-]{2,24}$'))
+          && getAfter(nkPath('nk_groupCodes', request.resource.data.code)).data.gid == gid
+          && ((request.resource.data.role == 'owner' && !exists(nkPath('nk_groups', gid)) && getAfter(nkPath('nk_groups', gid)).data.ownerUid == nkUid())
+              || (request.resource.data.role == 'member' && exists(nkPath('nk_groups', gid))
+                  && getAfter(nkPath('nk_groups', gid)).data.memberCount == get(nkPath('nk_groups', gid)).data.memberCount + 1
+                  && get(nkPath('nk_groups', gid)).data.memberCount < 200));
+        allow delete: if nkSignedIn() && nkUid() == uid && resource.data.role != 'owner'
+          && getAfter(nkPath('nk_groups', gid)).data.memberCount == get(nkPath('nk_groups', gid)).data.memberCount - 1;
+        allow update: if false;
+      }
+    }
+    // ── NOBODY KNOWS (end)
+
+
+    match /users/{uid}/{rest=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

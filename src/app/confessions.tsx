@@ -29,8 +29,8 @@ function ConfessionCard({ item, onReport }: { item: Confession; onReport: () => 
     haptic.tap();
     try {
       const res = await api.react(item.id, item.my_reaction === r ? null : r);
-      qc.setQueryData<InfiniteData<Confession[]>>(keys.confessions, (d) => d && {
-        ...d, pages: d.pages.map((p) => p.map((x) => (x.id === item.id ? { ...x, reaction_counts: res.counts, my_reaction: res.mine } : x))),
+      qc.setQueryData<InfiniteData<{ items: Confession[]; cursor: unknown }>>(keys.confessions, (d) => d && {
+        ...d, pages: d.pages.map((p) => ({ ...p, items: p.items.map((x) => (x.id === item.id ? { ...x, reaction_counts: res.counts, my_reaction: res.mine } : x)) })),
       });
     } catch (e) { toast.error(errorMessage(e)); }
   };
@@ -69,11 +69,11 @@ export default function Confessions() {
   const cats = useCategories();
   const feed = useInfiniteQuery({
     queryKey: keys.confessions,
-    initialPageParam: null as string | null,
+    initialPageParam: null as Awaited<ReturnType<typeof api.confessions>>['cursor'],
     queryFn: ({ pageParam }) => api.confessions(pageParam),
-    getNextPageParam: (last) => (last.length < 20 ? undefined : last[last.length - 1].created_at),
+    getNextPageParam: (last) => last.cursor ?? undefined,
   });
-  const items = feed.data?.pages.flat() ?? [];
+  const items = feed.data?.pages.flatMap((p) => p.items) ?? [];
   const [compose, setCompose] = useState(false);
   const [text, setText] = useState('');
   const [cat, setCat] = useState<string | null>(null);

@@ -1,12 +1,14 @@
-import type { Session } from '@supabase/supabase-js';
+import { onAuthStateChanged, signOut as fbSignOut, type User } from 'firebase/auth';
 import { create } from 'zustand';
-import { api } from '../lib/api';
-import { supabase } from '../lib/supabase';
+import { api, resetAnsweredCache } from '../lib/api';
+import { auth } from '../lib/firebase';
 import type { Profile } from '../lib/types';
 
 type SessionState = {
   ready: boolean;
-  session: Session | null;
+  user: User | null;
+  /** kept for screens that only need "is signed in" */
+  session: User | null;
   profile: Profile | null;
   init: () => () => void;
   refreshProfile: () => Promise<void>;
@@ -15,32 +17,24 @@ type SessionState = {
 
 export const useSession = create<SessionState>((set, get) => ({
   ready: false,
+  user: null,
   session: null,
   profile: null,
-  init: () => {
-    supabase.auth.getSession().then(async ({ data }) => {
-      set({ session: data.session });
-      if (data.session) await get().refreshProfile().catch(() => {});
+  init: () =>
+    onAuthStateChanged(auth, async (user) => {
+      const changed = user?.uid !== get().user?.uid;
+      set({ user, session: user });
+      if (changed) resetAnsweredCache();
+      if (!user) set({ profile: null });
+      else if (changed || !get().profile) await get().refreshProfile().catch(() => {});
       set({ ready: true });
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      const changedUser = session?.user.id !== get().session?.user.id;
-      set({ session });
-      if (!session) set({ profile: null });
-      else if (changedUser) get().refreshProfile().catch(() => {});
-    });
-    return () => data.subscription.unsubscribe();
-  },
+    }),
   refreshProfile: async () => {
-    // The profile row is created by a trigger; retry briefly right after sign-up.
-    for (let i = 0; i < 4; i++) {
-      const profile = await api.profile();
-      if (profile) return set({ profile });
-      await new Promise((r) => setTimeout(r, 400));
-    }
+    set({ profile: await api.profile() });
   },
   signOut: async () => {
-    await supabase.auth.signOut();
-    set({ session: null, profile: null });
+    await fbSignOut(auth);
+    resetAnsweredCache();
+    set({ user: null, session: null, profile: null });
   },
 }));
