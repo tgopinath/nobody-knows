@@ -157,6 +157,16 @@ describe('privacy', () => {
     await assertFails(getDocs(collection(env.unauthenticatedContext().firestore() as unknown as Firestore, 'nk_answers')));
   });
 
+  it('you can check for your own answer before it exists, but not someone else’s', async () => {
+    await seedQuestion('q1');
+    const bob = await userDb('bob');
+    await assertSucceeds(getDoc(doc(bob, 'nk_answers', 'q1_bob')));
+    await assertFails(getDoc(doc(bob, 'nk_answers', 'q1_alice')));
+    await assertFails(getDoc(doc(bob, 'nk_answers', 'q1_bobby')));
+    await assertSucceeds(getDoc(doc(bob, 'nk_reactions', 'c1_bob')));
+    await assertFails(getDoc(doc(bob, 'nk_reactions', 'c1_alice')));
+  });
+
   it('tallies are locked until you answer', async () => {
     await seedQuestion('q1');
     await seedVotes('q1', 25);

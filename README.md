@@ -45,7 +45,7 @@ Google sign-in on Android needs `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `EXPO_PUB
 
 ```bash
 npm test             # unit tests
-npm run test:rules   # 22 rules tests in the Firestore emulator (needs Java 21)
+npm run test:rules   # 23 rules tests in the Firestore emulator (Java 21; uses ~/.local/jdk-21 if present)
 npm run typecheck
 ```
 
