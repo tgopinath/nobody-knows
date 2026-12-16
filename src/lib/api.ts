@@ -5,6 +5,7 @@ import {
   type DocumentData, type DocumentSnapshot, type QueryConstraint,
 } from 'firebase/firestore';
 import { auth, C, db } from './firebase';
+import { inboxApi } from './inbox';
 import { hasPII, istDate, istDay, isRisky } from './rules-mirror';
 import type {
   AnswerOption, Category, Confession, HistoryItem, MyPoll, Profile, ProfileStats, QuestionCard,
@@ -501,11 +502,12 @@ export const api = {
 
   exportData: async () => {
     const uid = me();
-    const [u, answers, polls, confs] = await Promise.all([
+    const [u, answers, polls, confs, links] = await Promise.all([
       getDoc(doc(db, C.users, uid)),
       getDocs(query(collection(db, C.answers), where('uid', '==', uid))),
       getDocs(query(collection(db, C.pollAuthors), where('uid', '==', uid))),
       getDocs(query(collection(db, C.confessionAuthors), where('uid', '==', uid))),
+      inboxApi.exportAll(uid),
     ]);
     return {
       exported_at: new Date().toISOString(),
@@ -513,6 +515,7 @@ export const api = {
       answers: answers.docs.map((a) => ({ question_id: a.data().qid, answer: a.data().option, answered_at: ts(a.data().createdAt) })),
       polls: polls.docs.map((p) => ({ question_id: p.id, title: p.data().title, created_at: ts(p.data().createdAt) })),
       confessions: confs.docs.map((c) => ({ confession_id: c.id, created_at: ts(c.data().createdAt) })),
+      anonymous_question_links: links,
     };
   },
 
@@ -531,6 +534,7 @@ export const api = {
       getDocs(query(collection(db, C.reactions), where('uid', '==', uid))),
     ]);
     for (const d of [...polls.docs, ...confs.docs]) await deleteDoc(d.ref);
+    await inboxApi.deleteAll(uid);
     for (const r of reactions.docs) {
       const cRef = doc(db, C.confessions, r.data().cid);
       await writeBatch(db).delete(r.ref).update(cRef, { [`reactions.${r.data().type}`]: increment(-1) }).commit().catch(() => {});

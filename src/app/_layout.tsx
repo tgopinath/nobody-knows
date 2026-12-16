@@ -3,19 +3,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { QueryClient } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
-import { Stack } from 'expo-router';
+import * as Linking from 'expo-linking';
+import { router, Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '../components/AnimatedSplash';
-import { ToastHost } from '../components/states';
+import { toast, ToastHost } from '../components/states';
 import { Screen, T } from '../components/ui';
 import { track } from '../lib/analytics';
 import { isConfigured } from '../lib/env';
+import { flushOutbox, loadOutbox, useOutbox } from '../lib/outbox';
 import { useSession } from '../stores/session';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 import { motion } from '../theme/tokens';
@@ -28,7 +30,8 @@ const queryClient = new QueryClient({
     mutations: { retry: 0 },
   },
 });
-// Only answered-question history is kept offline; everything else refetches.
+// Questions, results and history you've already loaded stay readable offline for a week.
+const OFFLINE_KEYS = new Set(['history', 'daily', 'question', 'results', 'categories', 'stats', 'surprising']);
 const persister = createAsyncStoragePersister({ storage: AsyncStorage, key: 'nk-query-cache' });
 
 function Navigator() {
@@ -39,6 +42,36 @@ function Navigator() {
 
   const signedIn = !!session;
   const setupDone = !!profile?.age_confirmed_at;
+  const pathname = usePathname();
+
+  // Someone opened an "ask me" link before signing up: take them there once they're in.
+  const [pendingAsk, setPendingAsk] = useState<string | null>(null);
+  useEffect(() => {
+    Linking.getInitialURL().then((url) => {
+      const m = /(?:^|\/)ask\/([A-Za-z0-9]{12})/.exec(url ? Linking.parse(url).path ?? '' : '');
+      if (m) setPendingAsk(m[1]);
+    }).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!pendingAsk || !signedIn || !setupDone) return;
+    if (!pathname.startsWith('/ask/')) router.push(`/ask/${pendingAsk}`);
+    setPendingAsk(null);
+  }, [pendingAsk, signedIn, setupDone, pathname]);
+
+  // Offline answers: send them whenever the app comes back to the foreground or every minute while any are waiting.
+  const queued = useOutbox((s) => s.items.length);
+  useEffect(() => { loadOutbox(); }, []);
+  useEffect(() => {
+    if (!signedIn || !setupDone || queued === 0) return;
+    const run = () => flushOutbox().then((n) => {
+      if (n > 0) { toast.success(n === 1 ? 'Your saved answer was sent.' : `${n} saved answers were sent.`); queryClient.invalidateQueries(); }
+    }).catch(() => {});
+    run();
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') run(); });
+    const t = setInterval(run, 60_000);
+    return () => { sub.remove(); clearInterval(t); };
+  }, [signedIn, setupDone, queued]);
+
   if (!ready) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
 
   return (
@@ -56,6 +89,8 @@ function Navigator() {
           <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
           <Stack.Screen name="question/[id]" />
           <Stack.Screen name="confessions" />
+          <Stack.Screen name="inbox" />
+          <Stack.Screen name="ask/[id]" />
           <Stack.Screen name="settings/privacy" />
           <Stack.Screen name="settings/preferences" />
         </Stack.Protected>
@@ -92,7 +127,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <ThemeProvider>
           <PersistQueryClientProvider client={queryClient}
-            persistOptions={{ persister, maxAge: 7 * 24 * 60 * 60_000, dehydrateOptions: { shouldDehydrateQuery: (q) => q.queryKey[0] === 'history' && q.state.status === 'success' } }}>
+            persistOptions={{ persister, maxAge: 7 * 24 * 60 * 60_000, dehydrateOptions: { shouldDehydrateQuery: (q) => OFFLINE_KEYS.has(String(q.queryKey[0])) && q.state.status === 'success' } }}>
             {isConfigured ? <Navigator /> : <MissingConfig />}
             <ToastHost />
             {splash && <AnimatedSplash />}

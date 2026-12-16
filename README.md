@@ -15,6 +15,11 @@ privacy and integrity rule is enforced by Firestore security rules (`firebase/nk
 - Poll and confession authors are stored in separate docs only the author can read.
 - Confessions with emails, phone numbers, links or @handles are rejected; risky wording is forced into moderator review. Three reports hide content.
 - Public "X% said Y" stats are re-checked against the real tallies by the rules. Seed data never contains votes.
+- "Ask me anything" links: only the link owner reads the questions. A sender is known only by a per-link
+  SHA-256 hash of their account id that the rules compute, so owners can block without learning who it was.
+  1 question per 30 s and 10 a day per sender per link, 40 a day overall, 3 new links a day. Personal details are
+  rejected, risky wording is held behind a warning, and owners can report (moderators see it), block, pause or replace a link.
+  There are no paid hints and no way to reveal a sender — by design.
 - 18+ only; no real names, IPs or device ids. Analytics use a random install id.
 
 ## Shared rules — read before deploying
@@ -41,11 +46,23 @@ Make yourself admin (moderation): create `nk_admins/<your uid>` in the Firebase 
 Google sign-in on Android needs `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`
 (the button is hidden without them). Email sign-in needs the Email/Password provider switched on.
 
+### Pending rules change (not deployed)
+
+The `nk_inboxes` / `nk_inboxOwners` block, the new `nk_users` counter fields (`inboxDay`, `inboxCount`, `askDay`,
+`askCount`) and the `message` report type are in `firebase/nk.rules` but not live yet. Until `npm run deploy:rules`
+is run, the Ask-me screens show “Coming soon” and the rest of the app is unaffected.
+`npm run rules:local` splices `nk.rules` into the local `firebase/firestore.rules` for the tests only.
+
+## Offline
+
+Questions, results, history and stats you've loaded stay readable offline for a week. An answer locked in with no
+connection is saved on the phone and sent automatically when you're back online (results unlock then).
+
 ## Tests
 
 ```bash
 npm test             # unit tests
-npm run test:rules   # 23 rules tests in the Firestore emulator (Java 21; uses ~/.local/jdk-21 if present)
+npm run test:rules   # 28 rules tests in the Firestore emulator (Java 21; uses ~/.local/jdk-21 if present)
 npm run typecheck
 ```
 
@@ -53,6 +70,7 @@ npm run typecheck
 
 Done: onboarding, sign-in, setup, Discover, daily question, question detail, voting, results, Explore
 (4 sorts, categories, search), results history, profile, preferences, privacy & data export/delete,
-confessions, polls, share cards, streaks and badges.
+confessions, polls, share cards, streaks and badges, “Ask me anything” links with reply story cards, offline answers.
+Not planned: following people, private chats, paid sender hints, AI auto-replies (they'd break anonymity or need a server).
 Not yet: group screens (rules ready), notifications, Play Billing/AdMob, admin dashboard, Sentry, app icon.
 Search scans the newest 200 questions (Firestore has no full-text search).

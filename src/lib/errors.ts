@@ -36,6 +36,12 @@ const messages: Record<string, string> = {
   'auth/operation-not-allowed': 'This sign-in method isn\u2019t switched on yet.',
   'permission-denied': 'That action isn\u2019t allowed.',
   unavailable: 'You seem to be offline. Check your connection and try again.',
+  inbox_unavailable: 'Anonymous links aren\u2019t switched on yet. Try again after the next update.',
+  inbox_link_limit: 'You\u2019ve made three new links today. Try again tomorrow.',
+  inbox_sender_limit: 'That\u2019s enough questions for today. Try again tomorrow.',
+  inbox_closed: 'This link isn\u2019t taking questions right now.',
+  message_rejected: 'That question couldn\u2019t be sent. The link may be closed, or the owner may have blocked messages from you.',
+  saved_offline: 'You\u2019re offline. Your answer is saved on this phone and will be sent when you\u2019re back online.',
   group_limit_reached: 'You’ve reached the number of groups you can own.',
 };
 

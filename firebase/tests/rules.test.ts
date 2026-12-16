@@ -8,6 +8,7 @@ import {
   arrayUnion, doc, getDoc, getDocs, collection, increment, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
   type Firestore,
 } from 'firebase/firestore';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
@@ -302,5 +303,93 @@ describe('content rules', () => {
     await assertSucceeds(make(2));
     await assertFails(make(3));
     await assertFails(getDoc(doc(await userDb('bob'), 'nk_questions', id))); // pending review: hidden from others
+  });
+});
+
+describe('anonymous question links', () => {
+  const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+  const IID = 'abcDEF123456';
+
+  async function makeInbox(db: Firestore, uid: string, iid = IID) {
+    const b = writeBatch(db);
+    b.set(doc(db, 'nk_inboxes', iid), { open: true, prompt: 'Ask me anything', createdAt: serverTimestamp() });
+    b.set(doc(db, 'nk_inboxOwners', iid), { uid, createdAt: serverTimestamp() });
+    b.update(doc(db, 'nk_users', uid), { inboxDay: today(), inboxCount: 1 });
+    return b.commit();
+  }
+
+  async function send(db: Firestore, uid: string, text: string, opts: { count?: number; status?: string; sender?: string; askCount?: number } = {}) {
+    const sender = opts.sender ?? sha(`${uid}/${IID}`);
+    const count = opts.count ?? 1;
+    const b = writeBatch(db);
+    b.set(doc(db, 'nk_inboxes', IID, 'messages', `${sender}_${today()}_${count}`), { text, sender, status: opts.status ?? 'new', createdAt: serverTimestamp() });
+    b.set(doc(db, 'nk_inboxes', IID, 'senders', sender), { last: serverTimestamp(), day: today(), count });
+    b.update(doc(db, 'nk_users', uid), { askDay: today(), askCount: opts.askCount ?? 1 });
+    return b.commit();
+  }
+
+  /** Pretend the sender's last message was a minute ago. */
+  async function ageSender(uid: string, count: number) {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'nk_inboxes', IID, 'senders', sha(`${uid}/${IID}`)), { last: Timestamp.fromMillis(Date.now() - 60_000), day: today(), count });
+    });
+  }
+
+  it('lets the owner create a link and keeps the owner private', async () => {
+    const alice = await userDb('alice');
+    await assertSucceeds(makeInbox(alice, 'alice'));
+    const bob = await userDb('bob');
+    await assertSucceeds(getDoc(doc(bob, 'nk_inboxes', IID)));
+    await assertFails(getDoc(doc(bob, 'nk_inboxOwners', IID)));
+    await assertFails(getDocs(collection(bob, 'nk_inboxes')));
+  });
+
+  it('delivers a message only to the owner', async () => {
+    await makeInbox(await userDb('alice'), 'alice');
+    const bob = await userDb('bob');
+    await assertSucceeds(send(bob, 'bob', 'What is your guilty pleasure song?'));
+    const alice = env.authenticatedContext('alice').firestore() as unknown as Firestore;
+    await assertSucceeds(getDocs(collection(alice, 'nk_inboxes', IID, 'messages')));
+    await assertFails(getDocs(collection(bob, 'nk_inboxes', IID, 'messages')));
+    await assertFails(getDocs(collection(await userDb('carol'), 'nk_inboxes', IID, 'messages')));
+  });
+
+  it('rate-limits a sender and rejects a forged sender id', async () => {
+    await makeInbox(await userDb('alice'), 'alice');
+    const bob = await userDb('bob');
+    await assertSucceeds(send(bob, 'bob', 'First question for you'));
+    await assertFails(send(bob, 'bob', 'Second question straight away', { count: 2, askCount: 2 }));
+    await ageSender('bob', 1);
+    await assertSucceeds(send(bob, 'bob', 'Second question a minute later', { count: 2, askCount: 2 }));
+    await ageSender('bob', 10);
+    await assertFails(send(bob, 'bob', 'Eleventh question today', { count: 11, askCount: 3 }));
+    const carol = await userDb('carol');
+    await assertFails(send(carol, 'carol', 'Pretending to be someone else', { sender: sha(`dave/${IID}`) }));
+  });
+
+  it('blocks personal details, holds risky wording, honours blocks and closed links', async () => {
+    const aliceDb = await userDb('alice');
+    await makeInbox(aliceDb, 'alice');
+    const bob = await userDb('bob');
+    await assertFails(send(bob, 'bob', 'text me on 98765 43210'));
+    await assertFails(send(bob, 'bob', 'I want to kill my alarm clock'));
+    await assertSucceeds(send(bob, 'bob', 'I want to kill my alarm clock', { status: 'held' }));
+    await assertSucceeds(setDoc(doc(aliceDb, 'nk_inboxes', IID, 'blocked', sha(`bob/${IID}`)), { createdAt: serverTimestamp() }));
+    await ageSender('bob', 1);
+    await assertFails(send(bob, 'bob', 'Can you still hear me?', { count: 2, askCount: 2 }));
+    await assertSucceeds(updateDoc(doc(aliceDb, 'nk_inboxes', IID), { open: false }));
+    await assertFails(send(await userDb('carol'), 'carol', 'Is anyone there?'));
+  });
+
+  it('lets the owner report a message', async () => {
+    await makeInbox(await userDb('alice'), 'alice');
+    const bob = await userDb('bob');
+    await send(bob, 'bob', 'Something nasty here');
+    const alice = env.authenticatedContext('alice').firestore() as unknown as Firestore;
+    const mid = `${sha(`bob/${IID}`)}_${today()}_1`;
+    const b = writeBatch(alice);
+    b.set(doc(alice, 'nk_reports', `message_${IID}~${mid}_alice`), { uid: 'alice', type: 'message', targetId: `${IID}~${mid}`, reason: 'harassment', status: 'open', createdAt: serverTimestamp() });
+    b.update(doc(alice, 'nk_inboxes', IID, 'messages', mid), { status: 'reported' });
+    await assertSucceeds(b.commit());
   });
 });

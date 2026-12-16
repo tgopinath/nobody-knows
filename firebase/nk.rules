@@ -71,7 +71,8 @@
       function ownFieldsOk(d) {
         return d.keys().hasOnly(['nickname', 'avatarSeed', 'country', 'language', 'accountType', 'ageConfirmedAt',
                                  'onboardedAt', 'notificationPrefs', 'blockedCategoryIds', 'createdAt', 'streak', 'badges',
-                                 'pollDay', 'pollCount', 'confDay', 'confCount', 'suspended'])
+                                 'pollDay', 'pollCount', 'confDay', 'confCount', 'inboxDay', 'inboxCount',
+                                 'askDay', 'askCount', 'suspended'])
           && (!('nickname' in d) || d.nickname == null || (d.nickname is string && d.nickname.matches('^[A-Za-z0-9 _.-]{2,24}$')))
           && (!('country' in d) || d.country == null || (d.country is string && d.country.matches('^[A-Z]{2}$')))
           && (!('language' in d) || (d.language is string && d.language.size() <= 5))
@@ -299,11 +300,94 @@
       allow list: if nkAdmin();
       allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'type', 'targetId', 'reason', 'createdAt', 'status'])
         && request.resource.data.uid == nkUid()
-        && request.resource.data.type in ['question', 'confession']
+        && request.resource.data.type in ['question', 'confession', 'message']
         && rid == request.resource.data.type + '_' + request.resource.data.targetId + '_' + nkUid()
         && request.resource.data.reason in ['personal_info', 'harassment', 'threat', 'hate', 'sexual', 'accusation', 'spam', 'other']
         && request.resource.data.status == 'open' && request.resource.data.createdAt == request.time;
       allow update, delete: if nkAdmin();
+    }
+
+    // ---- anonymous question links ("Ask me anything") ----------------------
+    // nk_inboxes/{iid} is the public link doc; its owner lives in nk_inboxOwners
+    // (readable by the owner only). Only the owner reads the messages. A sender is
+    // known only by a per-link hash of their uid that these rules compute, so the
+    // owner can block a sender without ever learning who they are.
+    // Limits: 1 message per 30 s and 10 per day per sender per link, 40 a day overall.
+    function nkSender(iid) { return hashing.sha256(nkUid() + '/' + iid).toHexString().lower(); }
+    function nkInboxOwner(iid) {
+      return exists(nkPath('nk_inboxOwners', iid)) && get(nkPath('nk_inboxOwners', iid)).data.uid == nkUid();
+    }
+    function nkInboxPath(iid, sub, id) { return /databases/$(database)/documents/nk_inboxes/$(iid)/$(sub)/$(id); }
+
+    match /nk_inboxOwners/{iid} {
+      allow get, list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == nkUid() && request.resource.data.createdAt == request.time
+        && existsAfter(nkPath('nk_inboxes', iid)) && !exists(nkPath('nk_inboxes', iid));
+      allow delete: if nkSignedIn() && resource.data.uid == nkUid();
+      allow update: if false;
+    }
+    match /nk_inboxes/{iid} {
+      function promptOk(d) { return d.prompt is string && d.prompt.size() <= 80 && !nkPII(d.prompt); }
+      allow get: if nkSignedIn();
+      allow list: if false;
+      allow create: if nkSignedIn() && nkUserReady() && iid.matches('^[A-Za-z0-9]{12}$')
+        && request.resource.data.keys().hasOnly(['open', 'prompt', 'createdAt'])
+        && request.resource.data.open == true && promptOk(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && getAfter(nkPath('nk_inboxOwners', iid)).data.uid == nkUid()
+        && nkDayCounter('inboxCount', 'inboxDay', 3);
+      allow update: if nkSignedIn() && nkInboxOwner(iid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'prompt'])
+        && request.resource.data.open is bool && promptOk(request.resource.data);
+      allow delete: if nkAdmin();
+
+      match /messages/{mid} {
+        function rateOk(iid, mid) {
+          let s = nkSender(iid);
+          let sp = nkInboxPath(iid, 'senders', s);
+          let after = getAfter(sp).data;
+          return after.last == request.time && mid == s + '_' + string(after.day) + '_' + string(after.count);
+        }
+        allow get, list: if nkSignedIn() && (nkInboxOwner(iid) || nkAdmin());
+        allow create: if nkSignedIn() && nkUserReady()
+          && request.resource.data.keys().hasOnly(['text', 'sender', 'status', 'createdAt'])
+          && request.resource.data.text is string && request.resource.data.text.size() >= 3 && request.resource.data.text.size() <= 300
+          && !nkPII(request.resource.data.text)
+          && request.resource.data.status == (nkRisky(request.resource.data.text) ? 'held' : 'new')
+          && request.resource.data.sender == nkSender(iid)
+          && request.resource.data.createdAt == request.time
+          && get(nkPath('nk_inboxes', iid)).data.open == true
+          && !exists(nkInboxPath(iid, 'blocked', nkSender(iid)))
+          && rateOk(iid, mid)
+          && nkDayCounter('askCount', 'askDay', 40);
+        allow update: if nkSignedIn() && nkInboxOwner(iid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['new', 'read', 'held', 'answered', 'reported'];
+        allow delete: if nkSignedIn() && (nkInboxOwner(iid) || nkAdmin());
+      }
+      // per-sender rate counter: written only alongside the sender's own message
+      match /senders/{sid} {
+        allow get: if nkSignedIn() && sid == nkSender(iid); // your own counter only
+        allow list: if false;
+        allow create, update: if nkSignedIn() && sid == nkSender(iid)
+          && request.resource.data.keys().hasOnly(['last', 'day', 'count'])
+          && request.resource.data.last == request.time
+          && request.resource.data.day == nkToday()
+          && (resource == null
+              ? request.resource.data.count == 1
+              : (resource.data.last < request.time - duration.value(30, 's')
+                 && request.resource.data.count == (resource.data.day == nkToday() ? resource.data.count + 1 : 1)))
+          && request.resource.data.count <= 10
+          && existsAfter(nkInboxPath(iid, 'messages', sid + '_' + string(request.resource.data.day) + '_' + string(request.resource.data.count)));
+        allow delete: if false;
+      }
+      match /blocked/{sid} {
+        allow read, delete: if nkSignedIn() && nkInboxOwner(iid);
+        allow create: if nkSignedIn() && nkInboxOwner(iid)
+          && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
     }
 
     // ---- private groups -----------------------------------------------------

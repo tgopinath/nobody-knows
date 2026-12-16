@@ -26,5 +26,5 @@ export const C = {
   config: 'nk_config', categories: 'nk_categories', badges: 'nk_badges', users: 'nk_users', admins: 'nk_admins', premium: 'nk_premium',
   questions: 'nk_questions', tallies: 'nk_tallies', answers: 'nk_answers', pollAuthors: 'nk_pollAuthors',
   confessions: 'nk_confessions', confessionAuthors: 'nk_confessionAuthors', reactions: 'nk_reactions', reports: 'nk_reports',
-  groups: 'nk_groups', groupCodes: 'nk_groupCodes',
+  groups: 'nk_groups', groupCodes: 'nk_groupCodes', inboxes: 'nk_inboxes', inboxOwners: 'nk_inboxOwners',
 } as const;

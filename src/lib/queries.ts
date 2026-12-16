@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import { track } from './analytics';
+import { isOfflineError, queueAnswer } from './outbox';
 import type { QuestionCard, QuestionResults, SortKey } from './types';
 
 export const keys = {
@@ -56,7 +57,15 @@ export function useHistory(pageSize = 20) {
 export function useSubmitAnswer(question: QuestionCard) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (option: string) => api.submitAnswer(question.id, option),
+    mutationFn: async (option: string) => {
+      try {
+        return await api.submitAnswer(question.id, option);
+      } catch (e) {
+        if (!isOfflineError(e)) throw e;
+        await queueAnswer(question.id, option);
+        throw new Error('saved_offline');
+      }
+    },
     onSuccess: (results: QuestionResults) => {
       qc.setQueryData(keys.results(question.id), results);
       const patch = (q: QuestionCard | null | undefined) =>

@@ -124,6 +124,8 @@ export default function Profile() {
         <Divider />
         <ListItem icon="shield-checkmark-outline" label="Privacy & your data" detail="How anonymity works, export, delete account" onPress={() => router.push('/settings/privacy')} />
         <Divider />
+        <ListItem icon="mail-unread-outline" label="Ask me anything link" detail="Get anonymous questions from friends" onPress={() => router.push('/inbox')} />
+        <Divider />
         <ListItem icon="chatbubbles-outline" label="Confessions" onPress={() => router.push('/confessions')} />
         <Divider />
         <ListItem icon="log-out-outline" label="Sign out" detail={isGuest ? 'A guest account can’t be recovered after signing out' : undefined} onPress={signOut} danger={isGuest} />

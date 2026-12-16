@@ -7,7 +7,8 @@ import { usePrefs } from '../stores/prefs';
 export type AnalyticsEvent =
   | 'app_opened' | 'onboarding_completed' | 'signup_completed' | 'question_viewed' | 'answer_submitted'
   | 'result_viewed' | 'result_shared' | 'question_created' | 'confession_submitted' | 'group_created'
-  | 'invite_link_opened' | 'premium_viewed' | 'subscription_started';
+  | 'invite_link_opened' | 'premium_viewed' | 'subscription_started'
+  | 'inbox_created' | 'inbox_link_shared' | 'inbox_question_sent' | 'inbox_reply_shared';
 
 type Props = Record<string, string | number | boolean | null | undefined>;
 

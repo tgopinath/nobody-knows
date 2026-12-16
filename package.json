@@ -57,6 +57,7 @@
     "build:android:production": "eas build -p android --profile production",
     "test:rules": "sh -c 'if [ -d \"$HOME/.local/jdk-21/Contents/Home\" ]; then export JAVA_HOME=\"$HOME/.local/jdk-21/Contents/Home\" PATH=\"$HOME/.local/jdk-21/Contents/Home/bin:$PATH\"; fi; firebase emulators:exec --only firestore --project demo-nobody-knows \"vitest run firebase/tests\"'",
     "rules:merge": "node scripts/merge-rules.mjs",
+    "rules:local": "node scripts/splice-local.mjs",
     "deploy:rules": "node scripts/merge-rules.mjs && firebase deploy --only firestore:rules --project gopinath-apps",
     "firestore:setup": "node scripts/setup-firestore.mjs",
     "deploy:web": "sh scripts/deploy-web.sh"

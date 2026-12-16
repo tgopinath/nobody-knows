@@ -2,7 +2,8 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useAnimatedStyle, useSharedValue, withDelay, withTiming, Easing } from 'react-native-reanimated';
-import { errorMessage } from '../lib/errors';
+import { errorCode, errorMessage } from '../lib/errors';
+import { useOutbox } from '../lib/outbox';
 import { buildInsight, compactCount, roundTo100 } from '../lib/insight';
 import { useResults, useSubmitAnswer } from '../lib/queries';
 import type { QuestionCard, QuestionResults, ResultOption } from '../lib/types';
@@ -132,9 +133,10 @@ export function QuestionExperience({ question, hero, compactResults }: { questio
     if (!choice) return;
     submit.mutate(choice, {
       onSuccess: () => haptic.success(),
-      onError: (e) => toast.error(errorMessage(e)),
+      onError: (e) => (errorCode(e) === 'saved_offline' ? toast.info(errorMessage(e)) : toast.error(errorMessage(e))),
     });
   };
+  const queued = useOutbox((s) => s.items.find((x) => x.qid === question.id));
 
   const answered = question.has_answered || submit.isSuccess;
   const data = submit.data ?? results.data;
@@ -148,7 +150,12 @@ export function QuestionExperience({ question, hero, compactResults }: { questio
       <T variant="question" accessibilityRole="header">{question.title}</T>
       {question.description ? <T tone="muted">{question.description}</T> : null}
 
-      {!answered ? (
+      {!answered && queued ? (
+        <View style={{ gap: space.sm }}>
+          <Row gap={space.sm}><Icon name="cloud-offline-outline" size={18} color={c.accent} /><T variant="headline">Saved on this phone</T></Row>
+          <T tone="muted">You picked “{question.answer_options.find((o) => o.id === queued.option)?.label}”. It’ll be sent the next time you’re online, then the results unlock.</T>
+        </View>
+      ) : !answered ? (
         <>
           <View accessibilityRole="radiogroup" style={{ gap: space.sm }}>
             {question.answer_options.map((o) => (
