@@ -1,11 +1,10 @@
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Sharing from 'expo-sharing';
 import React, { useRef, useState } from 'react';
 import { Platform, Share, StyleSheet, View } from 'react-native';
-import { captureRef } from 'react-native-view-shot';
 import { track } from '../lib/analytics';
 import { askLink } from '../lib/links';
+import { shareStoryImage } from '../lib/story-share';
 import { font, space } from '../theme/tokens';
 import { LogoMark } from './brand';
 import { Sheet, toast } from './states';
@@ -48,14 +47,12 @@ export function ReplySheet({ visible, onClose, question, inboxId, onShared }: {
   const shareImage = async () => {
     setBusy(true);
     try {
-      const uri = await captureRef(cardRef as unknown as Parameters<typeof captureRef>[0], { format: 'png', quality: 1, width: 1080, height: 1920, result: 'tmpfile' });
-      if (!(await Sharing.isAvailableAsync())) throw new Error('sharing_unavailable');
       await Clipboard.setStringAsync(link); // paste it as a link sticker on your story
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share to your story' });
-      toast.success('Link copied — add it as a link sticker.');
-      finish('story_image');
-    } catch {
-      await shareText();
+      const r = await shareStoryImage(cardRef, 'answer');
+      toast.success(r === 'downloaded' ? 'Image saved and link copied. Post it to your story from your phone.' : 'Link copied — add it as a link sticker.');
+      finish(r === 'downloaded' ? 'story_download' : 'story_image');
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') await shareText(); // dismissed share sheet: do nothing
     } finally { setBusy(false); }
   };
 
@@ -79,9 +76,9 @@ export function ReplySheet({ visible, onClose, question, inboxId, onShared }: {
           <View ref={cardRef} collapsable={false}><AskCard question={question} reply={reply.trim()} /></View>
         </View>
         <Field label="Your answer" value={reply} onChangeText={setReply} multiline counter={200} maxLength={200} placeholder="Keep it short" />
-        {Platform.OS !== 'web' && <Button label="Share story image" icon="image-outline" loading={busy} onPress={shareImage} />}
+        <Button label="Share to Instagram or Snapchat story" icon="logo-instagram" loading={busy} onPress={shareImage} />
         <Button kind="secondary" label="Share as text" icon="paper-plane-outline" onPress={shareText} />
-        <T variant="caption" tone="faint" style={{ textAlign: 'center' }}>Only the question and your answer are shared. Nobody, including you, knows who sent it.</T>
+        <T variant="caption" tone="faint" style={{ textAlign: 'center' }}>Pick Instagram or Snapchat in the share sheet and post it as a story. Your link is copied, so you can add it as a link sticker. Only the question and your answer are shared. Nobody, including you, knows who sent it.</T>
       </View>
     </Sheet>
   );

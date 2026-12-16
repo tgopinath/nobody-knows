@@ -20,7 +20,16 @@ privacy and integrity rule is enforced by Firestore security rules (`firebase/nk
   1 question per 30 s and 10 a day per sender per link, 40 a day overall, 3 new links a day. Personal details are
   rejected, risky wording is held behind a warning, and owners can report (moderators see it), block, pause or replace a link.
   There are no paid hints and no way to reveal a sender — by design.
-- 18+ only; no real names, IPs or device ids. Analytics use a random install id.
+- 18+ only, for the whole app (there is no separate "adult mode"): setup asks for a date of birth on a neutral
+  screen, checks it on the device and throws it away; only `ageConfirmedAt` is saved, and the rules refuse every
+  answer, poll, confession and question from an account without it. An under-18 date locks the age screen on that
+  device for 24 h. No real names, IPs or device ids. Analytics use a random install id.
+- Sharing to Instagram / Snapchat stories: results and inbox answers render a 1080×1920 story card and open the
+  system share sheet (Android/iOS, and mobile browsers via Web Share with files; desktop browsers download the PNG).
+  The link is copied for a link sticker. Not built: Instagram's direct "add to story" hook (needs a Facebook App
+  ID) and Snapchat Creative Kit (needs a Snap Kit client ID and native SDK).
+- Not built, by the owner's decision: paid hints about who sent a message, an AI clone that answers for you,
+  following friends, and private chats (the last two would break anonymity).
 
 ## Shared rules — read before deploying
 

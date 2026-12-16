@@ -1,13 +1,12 @@
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Sharing from 'expo-sharing';
 import React, { useRef, useState } from 'react';
 import { Platform, Share, StyleSheet, View } from 'react-native';
-import { captureRef } from 'react-native-view-shot';
 import { track } from '../lib/analytics';
 import { api } from '../lib/api';
 import { roundTo100 } from '../lib/insight';
 import { questionLink } from '../lib/links';
+import { shareStoryImage } from '../lib/story-share';
 import type { QuestionCard, QuestionResults } from '../lib/types';
 import { font, space } from '../theme/tokens';
 import { LogoMark } from './brand';
@@ -73,12 +72,12 @@ export function ShareButton({ question, results }: { question: QuestionCard; res
   const shareImage = async () => {
     setBusy(true);
     try {
-      const uri = await captureRef(cardRef as unknown as Parameters<typeof captureRef>[0], { format: 'png', quality: 1, width: 1080, height: 1920, result: 'tmpfile' });
-      if (!(await Sharing.isAvailableAsync())) throw new Error('sharing_unavailable');
-      await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share to your story' });
-      done('story_image');
-    } catch {
-      await shareLink();
+      await Clipboard.setStringAsync(questionLink(question.id)); // for a link sticker
+      const r = await shareStoryImage(cardRef, 'result');
+      toast.success(r === 'downloaded' ? 'Image saved and link copied. Post it to your story from your phone.' : 'Link copied — add it as a link sticker.');
+      done(r === 'downloaded' ? 'story_download' : 'story_image');
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') await shareLink(); // dismissed share sheet: do nothing
     } finally {
       setBusy(false);
     }
@@ -112,7 +111,7 @@ export function ShareButton({ question, results }: { question: QuestionCard; res
           <View ref={cardRef} collapsable={false}><StoryCard question={question} results={results} /></View>
         </View>
         <View style={{ gap: space.sm }}>
-          {Platform.OS !== 'web' && <Button label="Share story image" icon="image-outline" loading={busy} onPress={shareImage} />}
+          <Button label="Share to Instagram or Snapchat story" icon="logo-instagram" loading={busy} onPress={shareImage} />
           <Row gap={space.sm}>
             <Button kind="secondary" label="Send to a friend" icon="paper-plane-outline" style={{ flex: 1 }} onPress={shareLink} />
             <Button kind="secondary" label="Copy link" icon="link-outline" style={{ flex: 1 }} onPress={copy} />
