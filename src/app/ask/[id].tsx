@@ -7,6 +7,7 @@ import { Button, Card, Field, haptic, Icon, IconButton, Row, Screen, T } from '.
 import { track } from '../../lib/analytics';
 import { errorCode, errorMessage } from '../../lib/errors';
 import { checkQuestion, inboxApi, INBOX_LIMITS } from '../../lib/inbox';
+import { rememberAskedLink } from '../../lib/social';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 
@@ -26,6 +27,7 @@ export default function Ask() {
     setBusy(true);
     try {
       const r = await inboxApi.send(id, text);
+      rememberAskedLink(id); // on this phone only, so you can find a private reply later
       haptic.success();
       track('inbox_question_sent', { held: r.status === 'held' });
       setSent(r.status); setText('');
@@ -52,6 +54,7 @@ export default function Ask() {
             <T tone="muted" style={{ textAlign: 'center' }}>{sent === 'held'
               ? 'It’s been delivered, hidden behind a warning because of its wording.'
               : 'They’ll never know it was you.'}</T>
+            <T variant="caption" tone="faint" style={{ textAlign: 'center' }}>If they reply privately, it shows up in Friends → Chats. You stay anonymous there too.</T>
             <Button kind="secondary" label="Ask something else" onPress={() => setSent(null)} />
             <Button label="Get your own link" icon="link" onPress={() => router.replace('/inbox')} />
           </Card>

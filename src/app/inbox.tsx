@@ -10,6 +10,7 @@ import { Button, Card, Field, Icon, IconButton, Pill, Row, Screen, SectionHeader
 import { track } from '../lib/analytics';
 import { errorCode, errorMessage } from '../lib/errors';
 import { inboxApi, INBOX_LIMITS, type InboxMessage } from '../lib/inbox';
+import { socialApi, THREAD_MAX } from '../lib/social';
 import { askLink } from '../lib/links';
 import { timeAgo } from '../lib/time';
 import { useTheme } from '../theme/ThemeProvider';
@@ -17,8 +18,8 @@ import { space } from '../theme/tokens';
 
 const KEY = ['inbox'] as const;
 
-function MessageCard({ m, onReply, onDelete, onReport, onBlock }: {
-  m: InboxMessage; onReply: () => void; onDelete: () => void; onReport: () => void; onBlock: () => void;
+function MessageCard({ m, onReply, onPrivate, onDelete, onReport, onBlock }: {
+  m: InboxMessage; onReply: () => void; onPrivate: () => void; onDelete: () => void; onReport: () => void; onBlock: () => void;
 }) {
   const { c } = useTheme();
   const [reveal, setReveal] = useState(m.status !== 'held');
@@ -41,6 +42,7 @@ function MessageCard({ m, onReply, onDelete, onReport, onBlock }: {
       )}
       <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
         <Button small full={false} label="Reply & share" icon="share-social-outline" onPress={onReply} />
+        <Button small full={false} kind="secondary" label="Reply privately" icon="chatbubble-ellipses-outline" onPress={onPrivate} />
         <Button small full={false} kind="secondary" label="Delete" icon="trash-outline" onPress={onDelete} />
         <Button small full={false} kind="secondary" label="Block" icon="hand-left-outline" onPress={onBlock} />
         <Button small full={false} kind="ghost" label="Report" icon="flag-outline" onPress={onReport} />
@@ -61,6 +63,8 @@ export default function InboxScreen() {
   const [replying, setReplying] = useState<InboxMessage | null>(null);
   const [reporting, setReporting] = useState<InboxMessage | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [privately, setPrivately] = useState<InboxMessage | null>(null);
+  const [privateText, setPrivateText] = useState('');
 
   const refresh = () => qc.invalidateQueries({ queryKey: KEY });
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -128,12 +132,14 @@ export default function InboxScreen() {
       {id && (
         <>
           <SectionHeader title={visible.length ? `Questions (${visible.length})` : 'Questions'} action="Refresh" onAction={() => messages.refetch()} />
+          <Button kind="ghost" small full={false} icon="chatbubbles-outline" label="Private replies" onPress={() => router.push('/chats')} />
           {messages.isPending ? <Skeleton height={120} r={22} /> :
             messages.isError ? <ErrorState message={errorMessage(messages.error)} onRetry={() => messages.refetch()} /> :
             visible.length === 0 ? <EmptyState icon="mail-open-outline" title="Nothing yet" body="Share your link in your bio or story. New questions land here." /> :
             visible.map((m) => (
               <MessageCard key={m.id} m={m}
                 onReply={() => { setReplying(m); if (m.status === 'new') inboxApi.setStatus(id, m.id, 'read').catch(() => {}); }}
+                onPrivate={() => { setPrivately(m); setPrivateText(''); }}
                 onDelete={() => run(() => inboxApi.remove(id, m.id), 'Deleted.')}
                 onBlock={() => run(() => inboxApi.block(id, m.sender, visible), 'Blocked. They can’t send you anything on this link, and their questions are gone.')}
                 onReport={() => setReporting(m)} />
@@ -159,6 +165,25 @@ export default function InboxScreen() {
             <Button key={r.id} kind="secondary" label={r.label} loading={busy}
               onPress={() => { const m = reporting!; setReporting(null); run(() => inboxApi.report(id!, m, r.id), 'Reported and blocked. Thanks.'); }} />
           ))}
+        </View>
+      </Sheet>
+      <Sheet visible={!!privately} onClose={() => setPrivately(null)} title="Reply privately">
+        <View style={{ gap: space.md }}>
+          <T variant="caption" tone="muted">
+            Starts a private chat with whoever sent this. They stay anonymous: you’ll never see who they are, and only they can read your reply.
+            Either of you can close it, and blocking them ends it.
+          </T>
+          <Card style={{ paddingVertical: space.md }}><T variant="bodyStrong" numberOfLines={3}>{privately?.text}</T></Card>
+          <Field label="Your reply" value={privateText} onChangeText={setPrivateText} multiline counter={THREAD_MAX} maxLength={THREAD_MAX} />
+          <Button label="Send privately" icon="paper-plane" loading={busy} disabled={!privateText.trim()} onPress={() => {
+            const m = privately!;
+            run(async () => {
+              await socialApi.openThread(id!, m, privateText);
+              if (m.status === 'new') await inboxApi.setStatus(id!, m.id, 'read').catch(() => {});
+              setPrivately(null);
+              router.push(`/anon/${id}/${m.sender}`);
+            });
+          }} />
         </View>
       </Sheet>
       <Sheet visible={confirmReset} onClose={() => setConfirmReset(false)} title="Make a new link?">

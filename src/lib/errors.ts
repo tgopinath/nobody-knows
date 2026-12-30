@@ -42,6 +42,15 @@ const messages: Record<string, string> = {
   inbox_closed: 'This link isn\u2019t taking questions right now.',
   message_rejected: 'That question couldn\u2019t be sent. The link may be closed, or the owner may have blocked messages from you.',
   saved_offline: 'You\u2019re offline. Your answer is saved on this phone and will be sent when you\u2019re back online.',
+  social_unavailable: 'Profiles and chats aren\u2019t switched on yet. Try again after the next update.',
+  handle_taken: 'That username is taken. Try another one.',
+  invalid_profile: 'Check your username and display name.',
+  profile_rejected: 'Your profile couldn\u2019t be saved. Remove any personal details and try again.',
+  follow_rejected: 'You can\u2019t follow this person.',
+  chat_rejected: 'You can only message people who follow you back, and who haven\u2019t blocked you.',
+  post_rejected: 'Only live polls you made can go on your profile.',
+  thread_rejected: 'That message couldn\u2019t be sent. The chat may be closed or blocked.',
+  thread_closed: 'This private chat was closed.',
   group_limit_reached: 'You’ve reached the number of groups you can own.',
 };
 

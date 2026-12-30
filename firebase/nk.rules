@@ -7,6 +7,9 @@
     // • Per-option tallies are readable only after you answered AND the question
     //   has reached its privacy threshold.
     // • Poll and confession authors live in separate docs only the author can read.
+    // • Social features (profiles, follows, chats) use a public profile id that the
+    //   rules derive from the account id with a one-way hash, so no account id is
+    //   ever exposed and anonymous senders can't be unmasked from the social graph.
     function nkSignedIn() { return request.auth != null; }
     function nkUid() { return request.auth.uid; }
     function nkPath(coll, id) { return /databases/$(database)/documents/$(coll)/$(id); }
@@ -300,7 +303,7 @@
       allow list: if nkAdmin();
       allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'type', 'targetId', 'reason', 'createdAt', 'status'])
         && request.resource.data.uid == nkUid()
-        && request.resource.data.type in ['question', 'confession', 'message']
+        && request.resource.data.type in ['question', 'confession', 'message', 'profile', 'chat', 'thread']
         && rid == request.resource.data.type + '_' + request.resource.data.targetId + '_' + nkUid()
         && request.resource.data.reason in ['personal_info', 'harassment', 'threat', 'hate', 'sexual', 'accusation', 'spam', 'other']
         && request.resource.data.status == 'open' && request.resource.data.createdAt == request.time;
@@ -388,6 +391,54 @@
           && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
         allow update: if false;
       }
+
+      // ---- "reply privately" to an anonymous question -----------------------
+      // threads/{sid}: sid is the sender's per-link hash, so the owner talks to the
+      // sender without learning who they are, and the rules (not the owner) decide
+      // who the sender is. No account or profile id is stored. Only the owner can
+      // open one, only about a question that sender really sent, and either side can
+      // close it for good. Blocking the sender ends it.
+      match /threads/{sid} {
+        function nkThreadMsg(iid, sid, mid) { return /databases/$(database)/documents/nk_inboxes/$(iid)/threads/$(sid)/messages/$(mid); }
+        function nkSenderBlocked(iid, sid) { return exists(nkInboxPath(iid, 'blocked', sid)); }
+        allow get: if nkSignedIn() && (nkInboxOwner(iid) || sid == nkSender(iid) || nkAdmin());
+        allow list: if nkSignedIn() && (nkInboxOwner(iid) || nkAdmin());
+        allow create: if nkSignedIn() && nkUserReady() && nkInboxOwner(iid) && !nkSenderBlocked(iid, sid)
+          && request.resource.data.keys().hasOnly(['open', 'quote', 'source', 'createdAt', 'lastAt', 'lastFrom', 'lastId'])
+          && request.resource.data.source is string
+          && request.resource.data.source.matches('^' + sid + '_[0-9]+_[0-9]+$')
+          && get(nkInboxPath(iid, 'messages', request.resource.data.source)).data.sender == sid
+          && request.resource.data.quote == get(nkInboxPath(iid, 'messages', request.resource.data.source)).data.text
+          && request.resource.data.open == true
+          && request.resource.data.createdAt == request.time && request.resource.data.lastAt == request.time
+          && request.resource.data.lastFrom == 'owner'
+          && request.resource.data.lastId is string
+          && existsAfter(nkThreadMsg(iid, sid, request.resource.data.lastId));
+        allow update: if nkSignedIn() && resource.data.open == true
+          && (nkInboxOwner(iid) || (sid == nkSender(iid) && !nkSenderBlocked(iid, sid)))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'lastAt', 'lastFrom', 'lastId'])
+          && request.resource.data.open is bool
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastAt', 'lastFrom', 'lastId'])
+              || (request.resource.data.open == true && request.resource.data.lastAt == request.time
+                  && request.resource.data.lastFrom == (nkInboxOwner(iid) ? 'owner' : 'sender')
+                  && !exists(nkThreadMsg(iid, sid, request.resource.data.lastId))
+                  && existsAfter(nkThreadMsg(iid, sid, request.resource.data.lastId))));
+        allow delete: if nkSignedIn() && nkInboxOwner(iid);
+
+        match /messages/{mid} {
+          allow get, list: if nkSignedIn()
+            && (nkInboxOwner(iid) || (sid == nkSender(iid) && !nkSenderBlocked(iid, sid)) || nkAdmin());
+          allow create: if nkSignedIn() && nkUserReady() && !nkSenderBlocked(iid, sid)
+            && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt'])
+            && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 500
+            && request.resource.data.createdAt == request.time
+            && getAfter(nkInboxPath(iid, 'threads', sid)).data.open == true
+            && getAfter(nkInboxPath(iid, 'threads', sid)).data.lastId == mid
+            && ((request.resource.data.from == 'owner' && nkInboxOwner(iid))
+                || (request.resource.data.from == 'sender' && sid == nkSender(iid) && !nkPII(request.resource.data.text)));
+          allow update, delete: if false;
+        }
+      }
     }
 
     // ---- private groups -----------------------------------------------------
@@ -434,6 +485,187 @@
         allow delete: if nkSignedIn() && nkUid() == uid && resource.data.role != 'owner'
           && getAfter(nkPath('nk_groups', gid)).data.memberCount == get(nkPath('nk_groups', gid)).data.memberCount - 1;
         allow update: if false;
+      }
+    }
+    // ---- social: public profiles, follows, feed, blocks -----------------------
+    // A profile is keyed by its public id (pid) = sha256("<uid>/nk-profile"), computed
+    // here. Follows, blocks, posts and chats only ever hold pids. Counts are never
+    // stored: the app counts the follower/following docs, which only the rules below
+    // can create, so they can't be forged.
+    // nk_profiles/{pid}/followers/{f} and /following/{t} are mirrors written in one
+    // batch: a follow only exists if both halves do.
+    function nkMe() { return hashing.sha256(nkUid() + '/nk-profile').toHexString().lower(); }
+    function nkProfilePath(p) { return nkPath('nk_profiles', p); }
+    function nkSubPath(p, sub, id) { return /databases/$(database)/documents/nk_profiles/$(p)/$(sub)/$(id); }
+    function nkBlocked(a, b) { return exists(nkSubPath(a, 'blocked', b)); } // a has blocked b
+    function nkEitherBlocked(a, b) { return nkBlocked(a, b) || nkBlocked(b, a); }
+    function nkAccepted(from, to) {
+      let f = nkSubPath(to, 'followers', from);
+      return exists(f) && get(f).data.status == 'accepted';
+    }
+    function nkMutual(a, b) { return nkAccepted(a, b) && nkAccepted(b, a); }
+    // may the caller see p's followers, following and posts?
+    function nkCanSee(p) {
+      return p == nkMe()
+        || (!nkBlocked(p, nkMe()) && (get(nkProfilePath(p)).data.private == false || nkAccepted(nkMe(), p)));
+    }
+
+    match /nk_handles/{handle} {
+      allow get: if nkSignedIn();
+      allow list: if false;
+      allow create: if nkSignedIn() && handle.matches('^[a-z0-9_]{3,20}$')
+        && request.resource.data.keys().hasOnly(['pid']) && request.resource.data.pid == nkMe()
+        && getAfter(nkProfilePath(nkMe())).data.handle == handle;
+      allow delete: if nkSignedIn() && resource.data.pid == nkMe()
+        && (!existsAfter(nkProfilePath(nkMe())) || getAfter(nkProfilePath(nkMe())).data.handle != handle);
+      allow update: if false;
+    }
+
+    match /nk_profiles/{pid} {
+      function profileOk(d, oldLink) {
+        return d.keys().hasOnly(['handle', 'name', 'avatarSeed', 'bio', 'askLinkId', 'private', 'createdAt'])
+          && d.handle is string && d.handle.matches('^[a-z0-9_]{3,20}$')
+          && d.name is string && d.name.matches('^[A-Za-z0-9 _.-]{2,24}$')
+          && d.avatarSeed is string && d.avatarSeed.matches('^[a-z0-9]{1,16}$')
+          && d.bio is string && d.bio.size() <= 150 && !nkPII(d.bio)
+          && d.private is bool
+          && (d.askLinkId == null || d.askLinkId == oldLink
+              || (d.askLinkId is string && nkInboxOwner(d.askLinkId)));
+      }
+      allow get: if nkSignedIn() && (pid == nkMe() || !nkBlocked(pid, nkMe()) || nkAdmin());
+      allow list: if nkAdmin(); // find people by handle (nk_handles), never by browsing
+      allow create: if nkSignedIn() && pid == nkMe() && nkUserReady()
+        && profileOk(request.resource.data, null)
+        && request.resource.data.createdAt == request.time
+        && getAfter(nkPath('nk_handles', request.resource.data.handle)).data.pid == pid;
+      allow update: if nkSignedIn() && pid == nkMe()
+        && profileOk(request.resource.data, resource.data.askLinkId)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (request.resource.data.handle == resource.data.handle
+            || (getAfter(nkPath('nk_handles', request.resource.data.handle)).data.pid == pid
+                && !existsAfter(nkPath('nk_handles', resource.data.handle))));
+      allow delete: if nkSignedIn() && pid == nkMe() && !existsAfter(nkPath('nk_handles', resource.data.handle));
+
+      // f follows pid. Private profiles get a pending request that only pid can accept.
+      match /followers/{f} {
+        allow get: if nkSignedIn() && (pid == nkMe() || f == nkMe() || nkCanSee(pid));
+        allow list: if nkSignedIn() && (pid == nkMe() || (resource.data.status == 'accepted' && nkCanSee(pid)));
+        allow create: if nkSignedIn() && f == nkMe() && f != pid && nkUserReady()
+          && exists(nkProfilePath(f))
+          && !nkEitherBlocked(pid, f)
+          && request.resource.data.keys().hasOnly(['status', 'createdAt'])
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.status == (get(nkProfilePath(pid)).data.private ? 'pending' : 'accepted')
+          && getAfter(nkSubPath(f, 'following', pid)).data.status == request.resource.data.status;
+        allow update: if nkSignedIn() && pid == nkMe() && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status == 'accepted'
+          && getAfter(nkSubPath(f, 'following', pid)).data.status == 'accepted';
+        // unfollow or cancel (f), remove or decline (pid): the mirror must go in the same batch
+        allow delete: if nkSignedIn() && (f == nkMe() || pid == nkMe()) && !existsAfter(nkSubPath(f, 'following', pid));
+      }
+      // pid follows t
+      match /following/{t} {
+        allow get: if nkSignedIn() && (pid == nkMe() || t == nkMe() || nkCanSee(pid));
+        allow list: if nkSignedIn() && (pid == nkMe() || (resource.data.status == 'accepted' && nkCanSee(pid)));
+        allow create: if nkSignedIn() && pid == nkMe()
+          && request.resource.data.keys().hasOnly(['status', 'createdAt'])
+          && request.resource.data.createdAt == request.time
+          && !exists(nkSubPath(t, 'followers', pid))
+          && getAfter(nkSubPath(t, 'followers', pid)).data.status == request.resource.data.status;
+        allow update: if nkSignedIn() && t == nkMe() && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status == 'accepted'
+          && getAfter(nkSubPath(t, 'followers', pid)).data.status == 'accepted';
+        allow delete: if nkSignedIn() && (pid == nkMe() || t == nkMe()) && !existsAfter(nkSubPath(t, 'followers', pid));
+      }
+      // people pid has blocked: private to pid
+      match /blocked/{b} {
+        allow read: if nkSignedIn() && pid == nkMe();
+        allow create: if nkSignedIn() && pid == nkMe() && b != pid
+          && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+        allow delete: if nkSignedIn() && pid == nkMe();
+        allow update: if false;
+      }
+      // feed items: a poll the author chose to put on their profile, or their open ask link
+      match /posts/{postId} {
+        allow get, list: if nkSignedIn() && nkCanSee(pid);
+        allow create: if nkSignedIn() && pid == nkMe() && nkUserReady()
+          && request.resource.data.keys().hasOnly(['kind', 'title', 'ref', 'createdAt'])
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.ref is string
+          && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 200
+          && ((request.resource.data.kind == 'poll' && postId == request.resource.data.ref
+               && get(nkPath('nk_pollAuthors', postId)).data.uid == nkUid()
+               && get(nkPath('nk_questions', postId)).data.status == 'published'
+               && get(nkPath('nk_questions', postId)).data.visibility in ['public', 'invite_only']
+               && request.resource.data.title == get(nkPath('nk_questions', postId)).data.title)
+           || (request.resource.data.kind == 'ask' && postId == 'ask_' + request.resource.data.ref
+               && nkInboxOwner(request.resource.data.ref) && !nkPII(request.resource.data.title)));
+        allow delete: if nkSignedIn() && pid == nkMe();
+        allow update: if false;
+      }
+    }
+
+    // ---- private 1:1 chats ----------------------------------------------------
+    // nk_chats/{a_b}, a < b (profile ids). Only the two members can read it. It can
+    // be started, and written to, only while both follow each other, and a block by
+    // either side ends it (the blocked side can't read it any more either).
+    function nkInChat(cid) { let ids = cid.split('_'); return ids.size() == 2 && (ids[0] == nkMe() || ids[1] == nkMe()); }
+    function nkChatOther(cid) { let ids = cid.split('_'); return ids[0] == nkMe() ? ids[1] : ids[0]; }
+    function nkChatMsg(cid, mid) { return /databases/$(database)/documents/nk_chats/$(cid)/messages/$(mid); }
+
+    match /nk_chats/{cid} {
+      function stampOk(m0, m1) {
+        // read / cleared maps: you may only set your own entry, to the server time
+        let me = nkMe();
+        return m1.diff(m0).affectedKeys().hasOnly([me])
+          && (m1.diff(m0).affectedKeys().size() == 0 || m1[me] == request.time);
+      }
+      allow get: if nkSignedIn() && ((nkInChat(cid) && !nkBlocked(nkChatOther(cid), nkMe())) || nkAdmin());
+      allow list: if nkSignedIn() && nkMe() in resource.data.members;
+      allow create: if nkSignedIn() && nkUserReady()
+        && request.resource.data.keys().hasOnly(['members', 'createdAt', 'lastAt', 'lastFrom', 'lastId', 'read', 'cleared'])
+        && request.resource.data.members is list && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && cid == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && nkInChat(cid)
+        && nkMutual(request.resource.data.members[0], request.resource.data.members[1])
+        && !nkEitherBlocked(request.resource.data.members[0], request.resource.data.members[1])
+        && request.resource.data.createdAt == request.time && request.resource.data.lastAt == request.time
+        && request.resource.data.read == {} && request.resource.data.cleared == {}
+        && ((request.resource.data.lastFrom == null && request.resource.data.lastId == null)
+            || (request.resource.data.lastFrom == nkMe() && request.resource.data.lastId is string
+                && existsAfter(nkChatMsg(cid, request.resource.data.lastId))));
+      allow update: if nkSignedIn() && nkInChat(cid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAt', 'lastFrom', 'lastId', 'read', 'cleared'])
+        && stampOk(resource.data.read, request.resource.data.read)
+        && stampOk(resource.data.cleared, request.resource.data.cleared)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastAt', 'lastFrom', 'lastId'])
+            || (request.resource.data.lastFrom == nkMe() && request.resource.data.lastAt == request.time
+                && request.resource.data.lastId is string
+                && !exists(nkChatMsg(cid, request.resource.data.lastId))
+                && existsAfter(nkChatMsg(cid, request.resource.data.lastId))));
+      allow delete: if false;
+
+      match /messages/{mid} {
+        // members, unless the other side blocked you; moderators for reported chats
+        allow get, list: if nkSignedIn() && ((nkInChat(cid) && !nkBlocked(nkChatOther(cid), nkMe())) || nkAdmin());
+        allow create: if nkSignedIn() && nkUserReady() && nkInChat(cid)
+          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt', 'hiddenFor'])
+          && request.resource.data.from == nkMe()
+          && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.hiddenFor == []
+          && nkMutual(nkMe(), nkChatOther(cid))
+          && !nkEitherBlocked(nkMe(), nkChatOther(cid))
+          && getAfter(nkPath('nk_chats', cid)).data.lastId == mid;
+        // delete for me: add yourself to hiddenFor, nothing else
+        allow update: if nkSignedIn() && nkInChat(cid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hiddenFor'])
+          && !(nkMe() in resource.data.hiddenFor)
+          && request.resource.data.hiddenFor == resource.data.hiddenFor.concat([nkMe()]);
+        allow delete: if false;
       }
     }
     // ── NOBODY KNOWS (end)

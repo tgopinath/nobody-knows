@@ -6,6 +6,7 @@ import {
 } from 'firebase/firestore';
 import { auth, C, db } from './firebase';
 import { inboxApi } from './inbox';
+import { socialApi } from './social';
 import { hasPII, istDate, istDay, isRisky } from './rules-mirror';
 import type {
   AnswerOption, Category, Confession, HistoryItem, MyPoll, Profile, ProfileStats, QuestionCard,
@@ -509,6 +510,7 @@ export const api = {
       getDocs(query(collection(db, C.confessionAuthors), where('uid', '==', uid))),
       inboxApi.exportAll(uid),
     ]);
+    const social = await socialApi.exportAll().catch(() => null);
     return {
       exported_at: new Date().toISOString(),
       profile: u.data() ?? null,
@@ -516,6 +518,7 @@ export const api = {
       polls: polls.docs.map((p) => ({ question_id: p.id, title: p.data().title, created_at: ts(p.data().createdAt) })),
       confessions: confs.docs.map((c) => ({ confession_id: c.id, created_at: ts(c.data().createdAt) })),
       anonymous_question_links: links,
+      public_profile: social,
     };
   },
 
@@ -535,6 +538,7 @@ export const api = {
     ]);
     for (const d of [...polls.docs, ...confs.docs]) await deleteDoc(d.ref);
     await inboxApi.deleteAll(uid);
+    await socialApi.deleteAll().catch(() => {});
     for (const r of reactions.docs) {
       const cRef = doc(db, C.confessions, r.data().cid);
       await writeBatch(db).delete(r.ref).update(cRef, { [`reactions.${r.data().type}`]: increment(-1) }).commit().catch(() => {});

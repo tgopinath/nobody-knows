@@ -8,7 +8,8 @@ export type AnalyticsEvent =
   | 'app_opened' | 'onboarding_completed' | 'signup_completed' | 'question_viewed' | 'answer_submitted'
   | 'result_viewed' | 'result_shared' | 'question_created' | 'confession_submitted' | 'group_created'
   | 'invite_link_opened' | 'premium_viewed' | 'subscription_started'
-  | 'inbox_created' | 'inbox_link_shared' | 'inbox_question_sent' | 'inbox_reply_shared' | 'age_gate_blocked';
+  | 'inbox_created' | 'inbox_link_shared' | 'inbox_question_sent' | 'inbox_reply_shared' | 'age_gate_blocked'
+  | 'profile_saved' | 'followed' | 'chat_message_sent' | 'private_reply_sent';
 
 type Props = Record<string, string | number | boolean | null | undefined>;
 

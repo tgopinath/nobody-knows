@@ -28,8 +28,18 @@ privacy and integrity rule is enforced by Firestore security rules (`firebase/nk
   system share sheet (Android/iOS, and mobile browsers via Web Share with files; desktop browsers download the PNG).
   The link is copied for a link sticker. Not built: Instagram's direct "add to story" hook (needs a Facebook App
   ID) and Snapchat Creative Kit (needs a Snap Kit client ID and native SDK).
-- Not built, by the owner's decision: paid hints about who sent a message, an AI clone that answers for you,
-  following friends, and private chats (the last two would break anonymity).
+- Public profiles, follows and private chats (opt-in): profiles are keyed by a public id the rules derive from the
+  account id with a one-way hash (`sha256("<uid>/nk-profile")`), so no account id appears in any social doc and an
+  "Ask me" link owner can't match followers against the anonymous sender hashes. Follower counts are counted from the
+  follow docs (never stored). A follow is two mirrored docs written in one batch; private profiles get requests only
+  the owner can approve. Profiles can't be browsed, only opened by username. Block hides your profile, removes both
+  follows and ends any chat; profiles, chats and private replies can be reported.
+- Chats are 1:1, text only, between mutual followers. Only the two members (and moderators, for reports) can read
+  them. Read state, unread badges and "delete for me" (per message, or the whole chat on your side) are supported.
+- "Reply privately" to an anonymous question opens a thread keyed by the sender's per-link hash: the owner never
+  learns who the sender is, the rules decide who the sender is, either side can close it and blocking ends it.
+  Senders find replies through a list of links they asked on, kept on their own device only.
+- Not built, by the owner's decision: paid hints about who sent a message and an AI clone that answers for you.
 
 ## Shared rules — read before deploying
 
@@ -48,6 +58,7 @@ npm install
 cp .env.example .env          # Firebase web app "Nobody Knows" config
 npm run firestore:setup       # indexes + seed (idempotent)
 npm run web                   # or an Android dev build via EAS
+# local emulators instead: EXPO_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1 (auth 9099, firestore 8180)
 ```
 
 Make yourself admin (moderation): create `nk_admins/<your uid>` in the Firebase console.
@@ -56,6 +67,10 @@ Google sign-in on Android needs `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `EXPO_PUB
 (the button is hidden without them). Email sign-in needs the Email/Password provider switched on.
 
 ### Pending rules change (not deployed)
+
+Profiles, follows, feed posts, blocks and chats (`nk_profiles`, `nk_handles`, `nk_chats`, `nk_inboxes/*/threads`) and the
+`profile` / `chat` / `thread` report types are in `firebase/nk.rules` but not live. Until `npm run deploy:rules` is
+run, the Friends tab shows “Coming soon”. No new indexes are needed (lists are sorted on the device).
 
 The `nk_inboxes` / `nk_inboxOwners` block, the new `nk_users` counter fields (`inboxDay`, `inboxCount`, `askDay`,
 `askCount`) and the `message` report type are in `firebase/nk.rules` but not live yet. Until `npm run deploy:rules`
@@ -71,7 +86,7 @@ connection is saved on the phone and sent automatically when you're back online 
 
 ```bash
 npm test             # unit tests
-npm run test:rules   # 28 rules tests in the Firestore emulator (Java 21; uses ~/.local/jdk-21 if present)
+npm run test:rules   # 59 rules tests in the Firestore emulator (Java 21; uses ~/.local/jdk-21 if present)
 npm run typecheck
 ```
 
@@ -80,6 +95,8 @@ npm run typecheck
 Done: onboarding, sign-in, setup, Discover, daily question, question detail, voting, results, Explore
 (4 sorts, categories, search), results history, profile, preferences, privacy & data export/delete,
 confessions, polls, share cards, streaks and badges, “Ask me anything” links with reply story cards, offline answers.
-Not planned: following people, private chats, paid sender hints, AI auto-replies (they'd break anonymity or need a server).
+Done too: public profiles, follow / requests / followers lists, friends feed, blocks and reports, 1:1 chats between
+mutual followers, private replies to anonymous questions.
+Not planned: paid sender hints, AI auto-replies (they'd break anonymity or need a server).
 Not yet: group screens (rules ready), notifications, Play Billing/AdMob, admin dashboard, Sentry, app icon.
 Search scans the newest 200 questions (Firestore has no full-text search).

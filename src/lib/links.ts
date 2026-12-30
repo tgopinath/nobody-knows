@@ -12,3 +12,9 @@ export function questionLink(id: string) {
   if (env.shareBaseUrl) return `${env.shareBaseUrl.replace(/\/$/, '')}/question/${id}`;
   return Linking.createURL(`/question/${id}`);
 }
+
+/** Public link to someone's profile. */
+export function profileLink(handle: string) {
+  if (env.shareBaseUrl) return `${env.shareBaseUrl.replace(/\/$/, '')}/u/${handle}`;
+  return Linking.createURL(`/u/${handle}`);
+}

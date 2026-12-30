@@ -91,6 +91,12 @@ function Navigator() {
           <Stack.Screen name="confessions" />
           <Stack.Screen name="inbox" />
           <Stack.Screen name="ask/[id]" />
+          <Stack.Screen name="u/[handle]" />
+          <Stack.Screen name="social/edit" />
+          <Stack.Screen name="social/list" />
+          <Stack.Screen name="chats/index" />
+          <Stack.Screen name="chats/[pid]" />
+          <Stack.Screen name="anon/[iid]/[sid]" />
           <Stack.Screen name="settings/privacy" />
           <Stack.Screen name="settings/preferences" />
         </Stack.Protected>
