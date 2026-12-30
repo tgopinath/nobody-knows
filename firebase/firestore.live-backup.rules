@@ -103,7 +103,8 @@ service cloud.firestore {
       function ownFieldsOk(d) {
         return d.keys().hasOnly(['nickname', 'avatarSeed', 'country', 'language', 'accountType', 'ageConfirmedAt',
                                  'onboardedAt', 'notificationPrefs', 'blockedCategoryIds', 'createdAt', 'streak', 'badges',
-                                 'pollDay', 'pollCount', 'confDay', 'confCount', 'suspended'])
+                                 'pollDay', 'pollCount', 'confDay', 'confCount', 'inboxDay', 'inboxCount',
+                                 'askDay', 'askCount', 'suspended'])
           && (!('nickname' in d) || d.nickname == null || (d.nickname is string && d.nickname.matches('^[A-Za-z0-9 _.-]{2,24}$')))
           && (!('country' in d) || d.country == null || (d.country is string && d.country.matches('^[A-Z]{2}$')))
           && (!('language' in d) || (d.language is string && d.language.size() <= 5))
@@ -245,7 +246,8 @@ service cloud.firestore {
           && qa.data.total == q.data.total + 1
           && ta.data.counts[d.option] == t.data.counts.get(d.option, 0) + 1;
       }
-      allow get: if nkSignedIn() && resource.data.uid == nkUid();
+      // by id, so you can check for your own answer before it exists
+      allow get: if nkSignedIn() && aid.matches('.+_' + nkUid());
       allow list: if nkSignedIn() && resource.data.uid == nkUid();
       allow create: if nkSignedIn() && nkUserReady()
         && request.resource.data.keys().hasOnly(['qid', 'uid', 'option', 'createdAt'])
@@ -309,7 +311,8 @@ service cloud.firestore {
       allow update: if false;
     }
     match /nk_reactions/{rid} {
-      allow get, list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow get: if nkSignedIn() && rid.matches('.+_' + nkUid());
+      allow list: if nkSignedIn() && resource.data.uid == nkUid();
       allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['cid', 'uid', 'type'])
         && request.resource.data.uid == nkUid() && rid == request.resource.data.cid + '_' + nkUid()
         && request.resource.data.type in ['relate', 'surprised', 'deep', 'unexpected']
@@ -325,15 +328,98 @@ service cloud.firestore {
            == get(nkPath('nk_confessions', resource.data.cid)).data.reactions[resource.data.type] - 1;
     }
     match /nk_reports/{rid} {
-      allow get: if nkSignedIn() && resource.data.uid == nkUid() || nkAdmin();
+      allow get: if nkSignedIn() && (rid.matches('.+_' + nkUid()) || nkAdmin());
       allow list: if nkAdmin();
       allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'type', 'targetId', 'reason', 'createdAt', 'status'])
         && request.resource.data.uid == nkUid()
-        && request.resource.data.type in ['question', 'confession']
+        && request.resource.data.type in ['question', 'confession', 'message']
         && rid == request.resource.data.type + '_' + request.resource.data.targetId + '_' + nkUid()
         && request.resource.data.reason in ['personal_info', 'harassment', 'threat', 'hate', 'sexual', 'accusation', 'spam', 'other']
         && request.resource.data.status == 'open' && request.resource.data.createdAt == request.time;
       allow update, delete: if nkAdmin();
+    }
+
+    // ---- anonymous question links ("Ask me anything") ----------------------
+    // nk_inboxes/{iid} is the public link doc; its owner lives in nk_inboxOwners
+    // (readable by the owner only). Only the owner reads the messages. A sender is
+    // known only by a per-link hash of their uid that these rules compute, so the
+    // owner can block a sender without ever learning who they are.
+    // Limits: 1 message per 30 s and 10 per day per sender per link, 40 a day overall.
+    function nkSender(iid) { return hashing.sha256(nkUid() + '/' + iid).toHexString().lower(); }
+    function nkInboxOwner(iid) {
+      return exists(nkPath('nk_inboxOwners', iid)) && get(nkPath('nk_inboxOwners', iid)).data.uid == nkUid();
+    }
+    function nkInboxPath(iid, sub, id) { return /databases/$(database)/documents/nk_inboxes/$(iid)/$(sub)/$(id); }
+
+    match /nk_inboxOwners/{iid} {
+      allow get, list: if nkSignedIn() && resource.data.uid == nkUid();
+      allow create: if nkSignedIn() && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+        && request.resource.data.uid == nkUid() && request.resource.data.createdAt == request.time
+        && existsAfter(nkPath('nk_inboxes', iid)) && !exists(nkPath('nk_inboxes', iid));
+      allow delete: if nkSignedIn() && resource.data.uid == nkUid();
+      allow update: if false;
+    }
+    match /nk_inboxes/{iid} {
+      function promptOk(d) { return d.prompt is string && d.prompt.size() <= 80 && !nkPII(d.prompt); }
+      allow get: if nkSignedIn();
+      allow list: if false;
+      allow create: if nkSignedIn() && nkUserReady() && iid.matches('^[A-Za-z0-9]{12}$')
+        && request.resource.data.keys().hasOnly(['open', 'prompt', 'createdAt'])
+        && request.resource.data.open == true && promptOk(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && getAfter(nkPath('nk_inboxOwners', iid)).data.uid == nkUid()
+        && nkDayCounter('inboxCount', 'inboxDay', 3);
+      allow update: if nkSignedIn() && nkInboxOwner(iid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open', 'prompt'])
+        && request.resource.data.open is bool && promptOk(request.resource.data);
+      allow delete: if nkAdmin();
+
+      match /messages/{mid} {
+        function rateOk(iid, mid) {
+          let s = nkSender(iid);
+          let sp = nkInboxPath(iid, 'senders', s);
+          let after = getAfter(sp).data;
+          return after.last == request.time && mid == s + '_' + string(after.day) + '_' + string(after.count);
+        }
+        allow get, list: if nkSignedIn() && (nkInboxOwner(iid) || nkAdmin());
+        allow create: if nkSignedIn() && nkUserReady()
+          && request.resource.data.keys().hasOnly(['text', 'sender', 'status', 'createdAt'])
+          && request.resource.data.text is string && request.resource.data.text.size() >= 3 && request.resource.data.text.size() <= 300
+          && !nkPII(request.resource.data.text)
+          && request.resource.data.status == (nkRisky(request.resource.data.text) ? 'held' : 'new')
+          && request.resource.data.sender == nkSender(iid)
+          && request.resource.data.createdAt == request.time
+          && get(nkPath('nk_inboxes', iid)).data.open == true
+          && !exists(nkInboxPath(iid, 'blocked', nkSender(iid)))
+          && rateOk(iid, mid)
+          && nkDayCounter('askCount', 'askDay', 40);
+        allow update: if nkSignedIn() && nkInboxOwner(iid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['new', 'read', 'held', 'answered', 'reported'];
+        allow delete: if nkSignedIn() && (nkInboxOwner(iid) || nkAdmin());
+      }
+      // per-sender rate counter: written only alongside the sender's own message
+      match /senders/{sid} {
+        allow get: if nkSignedIn() && sid == nkSender(iid); // your own counter only
+        allow list: if false;
+        allow create, update: if nkSignedIn() && sid == nkSender(iid)
+          && request.resource.data.keys().hasOnly(['last', 'day', 'count'])
+          && request.resource.data.last == request.time
+          && request.resource.data.day == nkToday()
+          && (resource == null
+              ? request.resource.data.count == 1
+              : (resource.data.last < request.time - duration.value(30, 's')
+                 && request.resource.data.count == (resource.data.day == nkToday() ? resource.data.count + 1 : 1)))
+          && request.resource.data.count <= 10
+          && existsAfter(nkInboxPath(iid, 'messages', sid + '_' + string(request.resource.data.day) + '_' + string(request.resource.data.count)));
+        allow delete: if false;
+      }
+      match /blocked/{sid} {
+        allow read, delete: if nkSignedIn() && nkInboxOwner(iid);
+        allow create: if nkSignedIn() && nkInboxOwner(iid)
+          && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
     }
 
     // ---- private groups -----------------------------------------------------
@@ -384,6 +470,226 @@ service cloud.firestore {
     }
     // ── NOBODY KNOWS (end)
 
+
+    // ── BANIANTREE ACCOUNT (begin) — games.baniantreee.com player profiles, bt_ collections.
+    // One doc per player (guest or Google). Only the owner reads or writes it.
+    match /bt_players/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['xp', 'coins', 'got', 'seen', 'games', 'name', 'updatedAt'])
+        && request.resource.data.xp is int && request.resource.data.xp >= 0 && request.resource.data.xp < 100000000
+        && request.resource.data.coins is int && request.resource.data.coins >= 0 && request.resource.data.coins < 100000000
+        && request.resource.data.got is list && request.resource.data.got.size() <= 200
+        && request.resource.data.seen is list && request.resource.data.seen.size() <= 200
+        && request.resource.data.games is map && request.resource.data.games.size() <= 100
+        && (request.resource.data.name == null || (request.resource.data.name is string && request.resource.data.name.size() <= 100))
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Global leaderboards: bt_scores/{board}/{period}/{uid}, one entry per player
+    // holding their best. period is 'all', 'd<day>' or 'w<week>' (day = days since
+    // 1970-01-01 of the player's local date, week = Monday-based week of it); a
+    // player may write today's or this week's board, give or take one for time zones.
+    // Everyone can read. A player writes only their own entry, only to a board in
+    // btBoards(), within its cap, and an update must beat the old value.
+    // ── generated from src/data/boards.json by `npm run boards` (begin)
+    function btBoards() {
+      return {
+        'unknot-endless': {'dir': 'desc', 'min': 1, 'max': 1000, 'periods': ['all', 'week', 'day']},
+        'unknot-daily': {'dir': 'asc', 'min': 2000, 'max': 3600000, 'periods': ['day']},
+        'sling-fastest-easy': {'dir': 'asc', 'min': 3000, 'max': 3600000, 'periods': ['all', 'week', 'day']},
+        'sling-fastest-medium': {'dir': 'asc', 'min': 3000, 'max': 3600000, 'periods': ['all', 'week', 'day']},
+        'sling-fastest-hard': {'dir': 'asc', 'min': 3000, 'max': 3600000, 'periods': ['all', 'week', 'day']},
+        'sling-targets': {'dir': 'desc', 'min': 1, 'max': 1000, 'periods': ['all', 'week', 'day']},
+        'sling-carrom': {'dir': 'desc', 'min': 1, 'max': 200, 'periods': ['all', 'week', 'day']},
+        'sling-survival': {'dir': 'desc', 'min': 1, 'max': 500, 'periods': ['all', 'week', 'day']},
+        'sling-tricks': {'dir': 'desc', 'min': 1, 'max': 72, 'periods': ['all']},
+        'boost-wins': {'dir': 'desc', 'min': 1, 'max': 100000, 'periods': ['all']},
+        'boost-daily': {'dir': 'asc', 'min': 1, 'max': 200, 'periods': ['day']},
+        'hill-green-hills': {'dir': 'desc', 'min': 1, 'max': 100000, 'periods': ['all', 'week', 'day']},
+        'hill-desert': {'dir': 'desc', 'min': 1, 'max': 100000, 'periods': ['all', 'week', 'day']},
+        'hill-snow': {'dir': 'desc', 'min': 1, 'max': 100000, 'periods': ['all', 'week', 'day']},
+        'hill-moon': {'dir': 'desc', 'min': 1, 'max': 100000, 'periods': ['all', 'week', 'day']},
+        'hill-daily': {'dir': 'desc', 'min': 1, 'max': 100000, 'periods': ['day']},
+        'hill-weekly': {'dir': 'desc', 'min': 1, 'max': 100000, 'periods': ['week']},
+        'bubble-stars': {'dir': 'desc', 'min': 1, 'max': 6300, 'periods': ['all']},
+        'bubble-levels': {'dir': 'desc', 'min': 1, 'max': 2100, 'periods': ['all']},
+        'bubble-weekly': {'dir': 'desc', 'min': 1, 'max': 5000000, 'periods': ['week']},
+        'brain-xp': {'dir': 'desc', 'min': 1, 'max': 10000000, 'periods': ['all', 'week', 'day']},
+        'brain-score': {'dir': 'desc', 'min': 1, 'max': 100, 'periods': ['all']},
+        'brain-reaction': {'dir': 'asc', 'min': 100, 'max': 5000, 'periods': ['all', 'week', 'day']},
+        'ra-snake-classic': {'dir': 'desc', 'min': 1, 'max': 30000, 'periods': ['all', 'week', 'day']},
+        'ra-snake-time': {'dir': 'desc', 'min': 1, 'max': 15000, 'periods': ['all', 'week', 'day']},
+        'ra-block-classic': {'dir': 'desc', 'min': 1, 'max': 5000000, 'periods': ['all', 'week', 'day']},
+        'ra-block-time': {'dir': 'desc', 'min': 1, 'max': 200000, 'periods': ['all', 'week', 'day']},
+        'ra-block-daily': {'dir': 'desc', 'min': 1, 'max': 5000000, 'periods': ['day']},
+        'ra-block-cup': {'dir': 'desc', 'min': 1, 'max': 5000000, 'periods': ['week']},
+        'ra-brick-endless': {'dir': 'desc', 'min': 1, 'max': 1000000, 'periods': ['all', 'week', 'day']},
+        'ra-brick-daily': {'dir': 'desc', 'min': 1, 'max': 15000, 'periods': ['day']},
+        'ra-highway-daily': {'dir': 'desc', 'min': 1, 'max': 500000, 'periods': ['day']},
+        'ra-balloon-daily': {'dir': 'desc', 'min': 1, 'max': 500000, 'periods': ['day']},
+        'ra-maze-daily': {'dir': 'desc', 'min': 1, 'max': 30000, 'periods': ['day']},
+        'ra-tank-daily': {'dir': 'desc', 'min': 1, 'max': 20000, 'periods': ['day']},
+        'ra-circus-daily': {'dir': 'desc', 'min': 1, 'max': 10000, 'periods': ['day']},
+        'ra-bomb-daily': {'dir': 'desc', 'min': 1, 'max': 30000, 'periods': ['day']},
+        'ra-bomb-battle': {'dir': 'desc', 'min': 1, 'max': 15000, 'periods': ['all', 'week', 'day']},
+        'ra-gold-time': {'dir': 'desc', 'min': 1, 'max': 300000, 'periods': ['all', 'week', 'day']},
+        'ra-gold-daily': {'dir': 'desc', 'min': 1, 'max': 50000, 'periods': ['day']}
+      };
+    }
+    // ── generated (end)
+    function btToday() { return math.floor(request.time.toMillis() / 86400000); }
+    function btNear(key, now) { return int(key) >= now - 1 && int(key) <= now + 1; }
+    function btPeriodOk(b, period) {
+      return (period == 'all' && 'all' in b.periods)
+        || (period.matches('^d[0-9]{1,7}$') && 'day' in b.periods && btNear(period[1:period.size()], btToday()))
+        || (period.matches('^w[0-9]{1,6}$') && 'week' in b.periods && btNear(period[1:period.size()], math.floor((btToday() + 3) / 7)));
+    }
+    function btEntryOk(b, d) {
+      return d.keys().hasAll(['v', 'at']) && d.keys().hasOnly(['v', 'name', 'photo', 'at'])
+        && d.v is int && d.v >= b.min && d.v <= b.max
+        && d.at == request.time
+        && (d.get('name', null) == null || (d.name is string && d.name.size() >= 1 && d.name.size() <= 40))
+        && (d.get('photo', null) == null || (d.photo is string && d.photo.size() <= 500
+          && d.photo.matches('^https://[a-z0-9.-]+[.]googleusercontent[.]com/.*')));
+    }
+    function btBetter(b, now, was) { return (b.dir == 'desc' && now > was) || (b.dir == 'asc' && now < was); }
+    function btUpdateOk(boards, board, period, d, old) {
+      return btWriteOk(boards, board, period, d) && btBetter(boards[board], d.v, old.v);
+    }
+    // btBoards() builds a map literal, which costs rule-evaluation steps for every board, so
+    // it is built once per request and passed in (calling it per check hit the limit).
+    function btWriteOk(boards, board, period, d) {
+      return board in boards && btPeriodOk(boards[board], period) && btEntryOk(boards[board], d);
+    }
+    match /bt_scores/{board}/{period}/{uid} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && btWriteOk(btBoards(), board, period, request.resource.data);
+      allow update: if request.auth != null && request.auth.uid == uid
+        && btUpdateOk(btBoards(), board, period, request.resource.data, resource.data);
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+    // ── BANIANTREE ACCOUNT (end)
+
+
+    // ── WHAT IF (begin) — community sharing for What If? (tgopinath/what-if), wi_ collections.
+    // Everyone uses Firebase anonymous sign-in. Posts hold a question and model inputs, never results.
+    // wi_posts/{postId}: public posts. Reports from 3 different people hide a post (status "hidden")
+    //   until a moderator puts it back ("live") or removes it ("removed").
+    // wi_reports/{postId_uid}: one report per person per post; only moderators can list them.
+    // wi_mods/{uid}: moderators, added by hand in the Firebase console.
+    match /wi_posts/{postId} {
+      function isMod() { return request.auth != null && exists(/databases/$(database)/documents/wi_mods/$(request.auth.uid)); }
+      function fields() { return ['question', 'title', 'pluginId', 'pluginVersion', 'inputs', 'scenarioId', 'seed', 'domains', 'note', 'name', 'author', 'createdAt', 'status', 'reports']; }
+      function str(v, lo, hi) { return v is string && v.size() >= lo && v.size() <= hi; }
+      function reportPath() { return /databases/$(database)/documents/wi_reports/$(postId + '_' + request.auth.uid); }
+
+      allow get: if resource.data.status == 'live' || (request.auth != null && resource.data.author == request.auth.uid) || isMod();
+      allow list: if resource.data.status == 'live' || isMod();
+      allow create: if request.auth != null && postId.matches('^[0-9a-z]{17}$')
+        && request.resource.data.keys().hasOnly(fields()) && request.resource.data.keys().hasAll(fields())
+        && str(request.resource.data.question, 1, 200) && str(request.resource.data.title, 0, 120)
+        && str(request.resource.data.pluginId, 1, 60) && str(request.resource.data.pluginVersion, 0, 20)
+        && request.resource.data.inputs is map && request.resource.data.inputs.size() <= 40
+        && str(request.resource.data.scenarioId, 1, 40) && request.resource.data.seed is int
+        && request.resource.data.domains is list && request.resource.data.domains.size() <= 8
+        && str(request.resource.data.note, 0, 280) && str(request.resource.data.name, 0, 40)
+        && request.resource.data.author == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status == 'live' && request.resource.data.reports == 0;
+      // A moderator's decision.
+      allow update: if isMod()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reports'])
+        && request.resource.data.status in ['live', 'hidden', 'removed']
+        && request.resource.data.reports is int && request.resource.data.reports >= 0;
+      // A report: +1, in the same write as a new report document from this person; hides at 3.
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reports', 'status'])
+        && request.resource.data.reports == resource.data.reports + 1
+        && !exists(reportPath()) && existsAfter(reportPath())
+        && (request.resource.data.status == resource.data.status
+            || (resource.data.status == 'live' && request.resource.data.status == 'hidden' && request.resource.data.reports >= 3));
+      allow delete: if request.auth != null && (resource.data.author == request.auth.uid || isMod());
+    }
+    match /wi_reports/{reportId} {
+      allow get: if request.auth != null && (reportId.matches('^[0-9a-z]{17}_' + request.auth.uid + '$')
+        || exists(/databases/$(database)/documents/wi_mods/$(request.auth.uid)));
+      allow list, delete: if request.auth != null && exists(/databases/$(database)/documents/wi_mods/$(request.auth.uid));
+      allow create: if request.auth != null
+        && reportId == request.resource.data.postId + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['postId', 'uid', 'reason', 'note', 'at'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.reason in ['spam', 'abuse', 'harm', 'personal', 'misleading', 'other']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 200
+        && request.resource.data.at == request.time
+        && exists(/databases/$(database)/documents/wi_posts/$(request.resource.data.postId));
+      allow update: if false;
+    }
+    match /wi_mods/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    // ── WHAT IF (end)
+
+    // ── INVITO (begin) — Invito online RSVPs (tgopinath/wedding-invitation), inv_ collections.
+    // Hosts and guests both use Firebase anonymous sign-in.
+    // inv_events/{eventId}: one per invitation collecting replies online; `owner` is the host's uid.
+    // inv_events/{eventId}/owners/{uid}: the host's other devices, admitted by proving the private key.
+    // inv_events/{eventId}/rsvps/{uid}: one reply per guest device; only hosts can read them.
+    // inv_keys/{eventId}: the private key (never readable; rules compare against it).
+    match /inv_events/{eventId} {
+      function ev() { return get(/databases/$(database)/documents/inv_events/$(eventId)); }
+      function isHost() {
+        return request.auth != null && (ev().data.owner == request.auth.uid
+          || exists(/databases/$(database)/documents/inv_events/$(eventId)/owners/$(request.auth.uid)));
+      }
+      allow get: if isHost();
+      allow list: if false;
+      allow create: if request.auth != null && eventId.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['owner', 'open', 'created'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.open == true
+        && request.resource.data.created == request.time;
+      allow update: if isHost()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open'])
+        && request.resource.data.open is bool;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+
+      match /owners/{uid} {
+        allow get: if request.auth != null && request.auth.uid == uid;
+        allow create: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['key'])
+          && request.resource.data.key == get(/databases/$(database)/documents/inv_keys/$(eventId)).data.key;
+        allow delete: if request.auth != null && (request.auth.uid == uid || ev().data.owner == request.auth.uid);
+      }
+
+      match /rsvps/{uid} {
+        allow list: if isHost();
+        allow get: if isHost() || (request.auth != null && request.auth.uid == uid);
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && ev().data.open == true
+          && request.resource.data.keys().hasOnly(['name', 'as', 'yes', 'n', 'ev', 'note', 'at'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+          && request.resource.data.as is string && request.resource.data.as.size() <= 80
+          && request.resource.data.yes is bool
+          && request.resource.data.n is int && request.resource.data.n >= 0 && request.resource.data.n <= 20
+          && (!('ev' in request.resource.data) || (request.resource.data.ev is list && request.resource.data.ev.size() <= 16))
+          && request.resource.data.note is string && request.resource.data.note.size() <= 400
+          && request.resource.data.at == request.time;
+        allow delete: if isHost();
+      }
+    }
+    match /inv_keys/{eventId} {
+      allow read, update: if false;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['key', 'owner'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.key is string && request.resource.data.key.matches('^[A-Za-z0-9]{32}$')
+        && getAfter(/databases/$(database)/documents/inv_events/$(eventId)).data.owner == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
+    // ── INVITO (end)
 
     match /users/{uid}/{rest=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
