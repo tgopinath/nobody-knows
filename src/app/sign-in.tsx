@@ -13,6 +13,7 @@ import { track } from '../lib/analytics';
 import { env } from '../lib/env';
 import { errorMessage } from '../lib/errors';
 import { auth } from '../lib/firebase';
+import { askShell, hasShellSignIn, returningGoogleUser } from '../lib/shell-sign-in';
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
 
@@ -42,10 +43,20 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
 
+  useEffect(() => {
+    void returningGoogleUser().then((idToken) => {
+      if (idToken && !auth.currentUser) return signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    }).catch(() => {}); // the buttons are still there
+  }, []);
+
   const googleWeb = async () => {
     setBusy('google');
     try {
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      if (hasShellSignIn()) {
+        const idToken = await askShell();
+        if (!idToken) return;
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+      } else await signInWithPopup(auth, new GoogleAuthProvider());
       track('signup_completed', { method: 'google' });
     } catch (e) {
       if ((e as { code?: string }).code !== 'auth/popup-closed-by-user') toast.error(errorMessage(e));

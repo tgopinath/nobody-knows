@@ -4,6 +4,7 @@ import { Platform, Share, View } from 'react-native';
 import { Sheet, toast } from '../../components/states';
 import { Button, Card, Field, Icon, IconButton, Row, Screen, SectionHeader, T, type IconName } from '../../components/ui';
 import { api } from '../../lib/api';
+import { shellSignedOut } from '../../lib/shell-sign-in';
 import { errorMessage } from '../../lib/errors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
@@ -43,7 +44,7 @@ export default function Privacy() {
 
   const deleteAccount = async () => {
     setDeleting(true);
-    try { await api.deleteAccount(); toast.success('Your account was deleted.'); }
+    try { await api.deleteAccount(); await shellSignedOut(); toast.success('Your account was deleted.'); }
     catch (e) { toast.error(errorMessage(e)); setDeleting(false); }
   };
 

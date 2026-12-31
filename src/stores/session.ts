@@ -1,3 +1,4 @@
+import { shellSignedOut } from '../lib/shell-sign-in';
 import { onAuthStateChanged, signOut as fbSignOut, type User } from 'firebase/auth';
 import { create } from 'zustand';
 import { api, resetAnsweredCache } from '../lib/api';
@@ -33,6 +34,7 @@ export const useSession = create<SessionState>((set, get) => ({
     set({ profile: await api.profile() });
   },
   signOut: async () => {
+    await shellSignedOut();
     await fbSignOut(auth);
     resetAnsweredCache();
     set({ user: null, session: null, profile: null });
