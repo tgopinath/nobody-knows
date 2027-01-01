@@ -51,6 +51,8 @@ const messages: Record<string, string> = {
   post_rejected: 'Only live polls you made can go on your profile.',
   thread_rejected: 'That message couldn\u2019t be sent. The chat may be closed or blocked.',
   thread_closed: 'This private chat was closed.',
+  after_dark_off: 'Turn on After dark in Preferences first.',
+  after_dark_unavailable: 'After dark isn\u2019t switched on yet. Try again after the next update.',
   group_limit_reached: 'You’ve reached the number of groups you can own.',
 };
 

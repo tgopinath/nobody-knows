@@ -47,6 +47,7 @@ function toCard(snap: DocumentSnapshot<DocumentData>, answered: Set<string>): Qu
     daily_date: d.dailyDate ?? null,
     is_premium: !!d.isPremium,
     visibility: d.visibility,
+    after_dark: d.afterDark === true || d.visibility === 'after_dark',
     total: d.total ?? 0,
     has_answered: answered.has(snap.id),
     published_at: ts(d.publishedAt),
@@ -78,6 +79,9 @@ async function blockedCategories(): Promise<string[]> {
 
 const publicQ = (...extra: QueryConstraint[]) =>
   query(collection(db, C.questions), where('status', '==', 'published'), where('visibility', '==', 'public'), ...extra);
+/** The After dark feed. The rules only allow this query for people who turned After dark on. */
+const darkQ = (...extra: QueryConstraint[]) =>
+  query(collection(db, C.questions), where('status', '==', 'published'), where('visibility', '==', 'after_dark'), ...extra);
 
 // ---------------------------------------------------------------------------
 // results
@@ -179,14 +183,15 @@ export const api = {
     }
   },
 
-  explore: async (p: { sort: SortKey; category?: string | null; search?: string | null; limit?: number; cursor?: DocumentSnapshot | null; fill?: boolean }) => {
+  explore: async (p: { sort: SortKey; category?: string | null; search?: string | null; limit?: number; cursor?: DocumentSnapshot | null; fill?: boolean; afterDark?: boolean }) => {
     const size = p.limit ?? 20;
+    const feedQ = p.afterDark ? darkQ : publicQ;
     const [answered, blocked] = await Promise.all([answeredIds(), blockedCategories()]);
     const cat = p.category ? [where('categoryId', '==', p.category)] : [];
 
     if (p.search) {
       // Firestore has no full-text search: scan the newest 200 and match locally.
-      const snap = await getDocs(publicQ(...cat, orderBy('publishedAt', 'desc'), qLimit(200)));
+      const snap = await getDocs(feedQ(...cat, orderBy('publishedAt', 'desc'), qLimit(200)));
       const needle = p.search.toLowerCase();
       const items = snap.docs.map((d) => toCard(d, answered)).filter((q) => q.title.toLowerCase().includes(needle) && visible(q, blocked));
       return { items, cursor: null as DocumentSnapshot | null, fill: false };
@@ -202,13 +207,13 @@ export const api = {
     const constraints = trendingPhase
       ? [where('trendDay', '==', istDay()), orderBy('trendCount', 'desc')]
       : order[p.sort === 'trending' ? 'most_answered' : p.sort];
-    const snap = await getDocs(publicQ(...cat, ...constraints, ...(p.cursor ? [startAfter(p.cursor)] : []), qLimit(size)));
+    const snap = await getDocs(feedQ(...cat, ...constraints, ...(p.cursor ? [startAfter(p.cursor)] : []), qLimit(size)));
     let items = snap.docs.map((d) => toCard(d, answered));
     let cursor: DocumentSnapshot | null = snap.docs.length === size ? snap.docs[snap.docs.length - 1] : null;
     let fill = !!p.fill;
     if (trendingPhase && !cursor) {
       const seen = new Set(items.map((q) => q.id));
-      const more = await getDocs(publicQ(...cat, orderBy('total', 'desc'), qLimit(size)));
+      const more = await getDocs(feedQ(...cat, orderBy('total', 'desc'), qLimit(size)));
       items = items.concat(more.docs.map((d) => toCard(d, answered)).filter((q) => !seen.has(q.id)));
       cursor = more.docs.length === size ? more.docs[more.docs.length - 1] : null;
       fill = true;
@@ -292,6 +297,8 @@ export const api = {
   createPoll: async (p: {
     title: string; description: string; categoryId: string; type: QuestionType; options: string[];
     expiresHours: number; visibility: Visibility; groupId?: string | null;
+    /** After dark: 'public' goes to the After dark feed, invite-only links are tagged */
+    afterDark?: boolean;
   }): Promise<string> => {
     const uid = me();
     const title = p.title.trim();
@@ -303,7 +310,9 @@ export const api = {
     const cat = await getDoc(doc(db, C.categories, p.categoryId));
     const u = (await getDoc(doc(db, C.users, uid))).data() ?? {};
     const today = istDay();
-    const isPublic = p.visibility === 'public';
+    if (p.afterDark && !u.afterDark) throw new Error('after_dark_off');
+    const visibility: Visibility = p.afterDark && p.visibility === 'public' ? 'after_dark' : p.visibility;
+    const isPublic = visibility === 'public' || visibility === 'after_dark';
     const todayCount = u.pollDay === today ? u.pollCount ?? 0 : 0;
     if (isPublic && todayCount >= 2) throw new Error('poll_limit_reached');
 
@@ -314,10 +323,12 @@ export const api = {
     b.set(ref, {
       title, titleLower: title.toLowerCase(), description: p.description.trim() || null,
       categoryId: p.categoryId, categoryName: cat.data()?.name ?? '', categoryIcon: cat.data()?.icon ?? 'help',
-      type: p.type, options, optionIds: options.map((o) => o.id), status, visibility: p.visibility,
-      groupId: p.visibility === 'group' ? p.groupId ?? null : null,
+      type: p.type, options, optionIds: options.map((o) => o.id), status, visibility,
+      groupId: visibility === 'group' ? p.groupId ?? null : null,
+      // only written when set, so ordinary polls stay valid under rules that predate After dark
+      ...(p.afterDark ? { afterDark: true } : {}),
       isOfficial: false, isPremium: false, isDaily: false, dailyDate: null,
-      minResults: p.visibility === 'group' ? 5 : 20, insightTemplate: null,
+      minResults: visibility === 'group' ? 5 : 20, insightTemplate: null,
       total: 0, trendDay: 0, trendCount: 0, shareCount: 0, reportCount: 0, number: 0,
       createdAt: serverTimestamp(), publishedAt: status === 'published' ? serverTimestamp() : null,
       expiresAt: Timestamp.fromMillis(Date.now() + Math.min(Math.max(p.expiresHours, 1), 24 * 30) * 3_600_000),
@@ -338,7 +349,7 @@ export const api = {
         const q = await getDoc(doc(db, C.questions, a.id));
         const d = q.data();
         if (!d) return null;
-        return { id: a.id, title: d.title, status: d.status, visibility: d.visibility, total: d.total ?? 0, created_at: ts(d.createdAt) ?? '', expires_at: ts(d.expiresAt) };
+        return { id: a.id, title: d.title, status: d.status, visibility: d.visibility, after_dark: d.afterDark === true || d.visibility === 'after_dark', total: d.total ?? 0, created_at: ts(d.createdAt) ?? '', expires_at: ts(d.expiresAt) };
       } catch { return null; }
     }));
     return out.filter((x): x is MyPoll => !!x);
@@ -446,6 +457,7 @@ export const api = {
       id: u.uid, nickname: d.nickname ?? null, avatar_seed: d.avatarSeed, country: d.country ?? null, language: d.language ?? 'en',
       account_type: d.accountType, age_confirmed_at: ts(d.ageConfirmedAt), onboarding_completed_at: ts(d.onboardedAt),
       notification_prefs: d.notificationPrefs, blocked_category_ids: d.blockedCategoryIds ?? [],
+      after_dark: d.afterDark === true, after_dark_at: ts(d.afterDarkAt),
     };
   },
 
@@ -458,6 +470,20 @@ export const api = {
     if ('blocked_category_ids' in patch) map.blockedCategoryIds = patch.blocked_category_ids;
     if ('account_type' in patch) map.accountType = patch.account_type;
     await writeBatch(db).update(doc(db, C.users, me()), map).commit();
+  },
+
+  /**
+   * Turns After dark on or off. On: the screen has just re-checked the birth date and shown the
+   * content note; the rules accept it only with a fresh server-time stamp. Off: your own
+   * after-dark links are paused so nobody can keep sending to them.
+   */
+  setAfterDark: async (on: boolean) => {
+    const uid = me();
+    const ref = doc(db, C.users, uid);
+    try {
+      await writeBatch(db).update(ref, on ? { afterDark: true, afterDarkAt: serverTimestamp() } : { afterDark: false, afterDarkAt: null }).commit();
+    } catch (e) { fail(e, 'after_dark_unavailable'); }
+    if (!on) await inboxApi.pauseAfterDark(uid).catch(() => {});
   },
 
   completeOnboarding: async (p: { ageConfirmed: boolean; country: string; language: string; nickname: string | null }) => {

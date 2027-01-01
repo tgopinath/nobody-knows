@@ -8,7 +8,7 @@ export const keys = {
   daily: ['daily'] as const,
   question: (id: string) => ['question', id] as const,
   results: (id: string) => ['results', id] as const,
-  explore: (sort: SortKey, category: string | null, search: string) => ['explore', sort, category, search] as const,
+  explore: (sort: SortKey, category: string | null, search: string, afterDark = false) => ['explore', sort, category, search, afterDark] as const,
   categories: ['categories'] as const,
   stats: ['stats'] as const,
   surprising: ['surprising'] as const,
@@ -31,12 +31,12 @@ export function useResults(q: Pick<QuestionCard, 'id' | 'has_answered'> | null |
   });
 }
 
-export function useExplore(sort: SortKey, category: string | null, search: string, pageSize = 20) {
+export function useExplore(sort: SortKey, category: string | null, search: string, pageSize = 20, afterDark = false) {
   type Page = Awaited<ReturnType<typeof api.explore>>;
   return useInfiniteQuery({
-    queryKey: keys.explore(sort, category, search),
+    queryKey: keys.explore(sort, category, search, afterDark),
     initialPageParam: null as Page | null,
-    queryFn: ({ pageParam }) => api.explore({ sort, category, search: search || null, limit: pageSize, cursor: pageParam?.cursor ?? null, fill: pageParam?.fill }),
+    queryFn: ({ pageParam }) => api.explore({ sort, category, search: search || null, limit: pageSize, cursor: pageParam?.cursor ?? null, fill: pageParam?.fill, afterDark }),
     getNextPageParam: (last) => (last.cursor ? last : undefined),
     select: (d) => ({ ...d, pages: d.pages.map((p) => p.items) }),
   });

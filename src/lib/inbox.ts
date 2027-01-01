@@ -13,7 +13,8 @@ import { hasPII, istDay, isRisky } from './rules-mirror';
 
 export const INBOX_LIMITS = { gapMs: 30_000, perLinkPerDay: 10, perDay: 40, newLinksPerDay: 3, maxLength: 300, promptLength: 80 };
 
-export type Inbox = { id: string; open: boolean; prompt: string };
+/** after_dark: an After-dark link. Only people who turned After dark on can open it. */
+export type Inbox = { id: string; open: boolean; prompt: string; after_dark: boolean };
 export type InboxMessage = { id: string; text: string; sender: string; status: 'new' | 'read' | 'held' | 'answered' | 'reported'; created_at: string };
 
 const me = () => {
@@ -24,6 +25,7 @@ const me = () => {
 const isDenied = (e: unknown) => (e as { code?: string })?.code === 'permission-denied';
 const ts = (v: unknown) => (v instanceof Timestamp ? v.toDate().toISOString() : new Date().toISOString());
 const inboxRef = (iid: string) => doc(db, C.inboxes, iid);
+const toInbox = (id: string, d: Record<string, unknown>): Inbox => ({ id, open: !!d.open, prompt: (d.prompt as string) ?? '', after_dark: d.afterDark === true });
 
 /** Same value the rules compute: sha256("<uid>/<inbox id>") in lower-case hex. */
 export async function senderId(uid: string, iid: string) {
@@ -47,15 +49,26 @@ export function checkQuestion(text: string): string | null {
 }
 
 export const inboxApi = {
-  /** Your newest link, or null. Throws inbox_unavailable until the rules are deployed. */
+  /**
+   * Your newest link, or null. With After dark off, after-dark links are skipped, so the
+   * screen never shows them. Throws inbox_unavailable until the rules are deployed.
+   */
   mine: async (): Promise<Inbox | null> => {
     try {
-      const owned = await getDocs(query(collection(db, C.inboxOwners), where('uid', '==', me())));
-      const newest = owned.docs.sort((a, b) => (b.data().createdAt?.toMillis?.() ?? 0) - (a.data().createdAt?.toMillis?.() ?? 0))[0];
-      if (!newest) return null;
-      const snap = await getDoc(inboxRef(newest.id));
-      if (!snap.exists()) return null;
-      return { id: snap.id, open: !!snap.data().open, prompt: snap.data().prompt ?? '' };
+      const [owned, user] = await Promise.all([
+        getDocs(query(collection(db, C.inboxOwners), where('uid', '==', me()))),
+        getDoc(doc(db, C.users, me())),
+      ]);
+      const includeAfterDark = user.data()?.afterDark === true;
+      const sorted = owned.docs.sort((a, b) => (b.data().createdAt?.toMillis?.() ?? 0) - (a.data().createdAt?.toMillis?.() ?? 0));
+      for (const o of sorted.slice(0, 10)) {
+        const snap = await getDoc(inboxRef(o.id));
+        if (!snap.exists()) continue;
+        const box = toInbox(snap.id, snap.data());
+        if (box.after_dark && !includeAfterDark) continue;
+        return box;
+      }
+      return null;
     } catch (e) {
       if (isDenied(e)) throw new Error('inbox_unavailable');
       throw e;
@@ -63,7 +76,7 @@ export const inboxApi = {
   },
 
   /** Creates a new link. Any older link of yours is closed, so a leaked link can be retired. */
-  create: async (prompt: string, previous?: string | null): Promise<Inbox> => {
+  create: async (prompt: string, previous?: string | null, afterDark = false): Promise<Inbox> => {
     const uid = me();
     const p = prompt.trim().slice(0, INBOX_LIMITS.promptLength);
     if (hasPII(p)) throw new Error('contains_personal_info');
@@ -71,14 +84,25 @@ export const inboxApi = {
     const today = istDay();
     const count = u.inboxDay === today ? u.inboxCount ?? 0 : 0;
     if (count >= INBOX_LIMITS.newLinksPerDay) throw new Error('inbox_link_limit');
+    if (afterDark && !u.afterDark) throw new Error('after_dark_off');
     const id = newInboxId();
     const b = writeBatch(db);
-    b.set(inboxRef(id), { open: true, prompt: p, createdAt: serverTimestamp() });
+    // afterDark is written only when set, so ordinary links stay valid under older rules
+    b.set(inboxRef(id), { open: true, prompt: p, createdAt: serverTimestamp(), ...(afterDark ? { afterDark: true } : {}) });
     b.set(doc(db, C.inboxOwners, id), { uid, createdAt: serverTimestamp() });
     b.update(doc(db, C.users, uid), { inboxDay: today, inboxCount: count + 1 });
     if (previous) b.update(inboxRef(previous), { open: false });
     try { await b.commit(); } catch (e) { if (isDenied(e)) throw new Error('inbox_unavailable'); throw e; }
-    return { id, open: true, prompt: p };
+    return { id, open: true, prompt: p, after_dark: afterDark };
+  },
+
+  /** After dark turned off: pause every open after-dark link you own. */
+  pauseAfterDark: async (uid: string) => {
+    const owned = await getDocs(query(collection(db, C.inboxOwners), where('uid', '==', uid)));
+    for (const o of owned.docs) {
+      const snap = await getDoc(inboxRef(o.id)).catch(() => null);
+      if (snap?.data()?.afterDark === true && snap.data()?.open) await writeBatch(db).update(inboxRef(o.id), { open: false }).commit().catch(() => {});
+    }
   },
 
   update: async (iid: string, patch: { open?: boolean; prompt?: string }) => {
@@ -121,7 +145,7 @@ export const inboxApi = {
   get: async (iid: string): Promise<Inbox | null> => {
     try {
       const snap = await getDoc(inboxRef(iid));
-      return snap.exists() ? { id: snap.id, open: !!snap.data().open, prompt: snap.data().prompt ?? '' } : null;
+      return snap.exists() ? toInbox(snap.id, snap.data()) : null;
     } catch (e) {
       if (isDenied(e)) throw new Error('inbox_unavailable');
       throw e;

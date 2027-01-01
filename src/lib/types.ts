@@ -1,5 +1,6 @@
 export type QuestionType = 'yes_no' | 'multiple_choice' | 'rating' | 'agree_disagree' | 'frequency' | 'custom';
-export type Visibility = 'public' | 'group' | 'invite_only';
+/** 'after_dark' = the After dark feed: listed only for people who turned After dark on. */
+export type Visibility = 'public' | 'group' | 'invite_only' | 'after_dark';
 export type AnswerOption = { id: string; label: string };
 
 export type QuestionCard = {
@@ -17,6 +18,8 @@ export type QuestionCard = {
   daily_date: string | null;
   is_premium: boolean;
   visibility: Visibility;
+  /** After-dark poll: seen only by people who turned After dark on */
+  after_dark: boolean;
   total: number;
   has_answered: boolean;
   published_at: string | null;
@@ -85,6 +88,9 @@ export type Profile = {
   onboarding_completed_at: string | null;
   notification_prefs: { daily: boolean; trending: boolean; challenge: boolean; poll: boolean; max_per_day: number };
   blocked_category_ids: string[];
+  /** opted in to After dark */
+  after_dark: boolean;
+  after_dark_at: string | null;
 };
 
 export type ReactionType = 'relate' | 'surprised' | 'deep' | 'unexpected';
@@ -98,6 +104,6 @@ export type Confession = {
   created_at: string;
 };
 
-export type MyPoll = { id: string; title: string; status: string; visibility: Visibility; total: number; created_at: string; expires_at: string | null };
+export type MyPoll = { id: string; title: string; status: string; visibility: Visibility; after_dark: boolean; total: number; created_at: string; expires_at: string | null };
 
 export type SortKey = 'trending' | 'newest' | 'most_answered' | 'most_surprising';
