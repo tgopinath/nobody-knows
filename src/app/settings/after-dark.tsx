@@ -82,11 +82,12 @@ export default function AfterDarkScreen() {
       <Card style={{ gap: space.md }}>
         <View style={{ gap: space.xs }}>
           <Row gap={space.sm}><Icon name="checkmark-circle" size={18} color={c.success} /><T variant="bodyStrong">What you’ll see</T></Row>
-          {AFTER_DARK_RULES.allowed.map((x) => <T key={x} tone="muted">• {x}. Suggestive at most.</T>)}
+          {AFTER_DARK_RULES.allowed.map((x) => <Row key={x} gap={space.sm}><T tone="muted">•</T><T tone="muted" style={{ flex: 1 }}>{x}</T></Row>)}
+          <T variant="caption" tone="faint">Suggestive at most, never explicit.</T>
         </View>
         <View style={{ gap: space.xs }}>
           <Row gap={space.sm}><Icon name="close-circle" size={18} color={c.danger} /><T variant="bodyStrong">Never allowed</T></Row>
-          {AFTER_DARK_RULES.never.map((x) => <T key={x} tone="muted">• {x}</T>)}
+          {AFTER_DARK_RULES.never.map((x) => <Row key={x} gap={space.sm}><T tone="muted">•</T><T tone="muted" style={{ flex: 1 }}>{x}</T></Row>)}
         </View>
         <T variant="caption" tone="faint">Anything that breaks these goes to our moderators: use Report on a poll or question. Three reports take a poll down until a moderator decides. Public After-dark polls are reviewed before they go live.</T>
       </Card>
