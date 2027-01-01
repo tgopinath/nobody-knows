@@ -3,16 +3,18 @@ import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Share, View } from 'react-native';
+import { AfterDarkTag, NIGHT, PromptIdeas } from '../components/after-dark';
 import { ReplySheet } from '../components/ask-share';
 import { REPORT_REASONS } from '../components/report';
 import { EmptyState, ErrorState, Sheet, Skeleton, toast } from '../components/states';
-import { Button, Card, Field, Icon, IconButton, Pill, Row, Screen, SectionHeader, T } from '../components/ui';
+import { Button, Card, Chip, Field, Icon, IconButton, Pill, Row, Screen, SectionHeader, T } from '../components/ui';
 import { track } from '../lib/analytics';
 import { errorCode, errorMessage } from '../lib/errors';
 import { inboxApi, INBOX_LIMITS, type InboxMessage } from '../lib/inbox';
 import { socialApi, THREAD_MAX } from '../lib/social';
 import { askLink } from '../lib/links';
 import { timeAgo } from '../lib/time';
+import { useSession } from '../stores/session';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
 
@@ -65,6 +67,9 @@ export default function InboxScreen() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [privately, setPrivately] = useState<InboxMessage | null>(null);
   const [privateText, setPrivateText] = useState('');
+  const afterDarkOn = useSession((s) => s.profile?.after_dark === true);
+  const [darkPicked, setDark] = useState(false);
+  const dark = darkPicked && afterDarkOn;
 
   const refresh = () => qc.invalidateQueries({ queryKey: KEY });
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -73,8 +78,10 @@ export default function InboxScreen() {
   };
 
   const create = (previous?: string | null) => run(async () => {
-    await inboxApi.create(prompt || 'Ask me anything, anonymously', previous);
-    track('inbox_created', { reset: !!previous });
+    const asDark = dark;
+    const keepPrompt = previous && !!inbox.data?.after_dark === asDark ? inbox.data?.prompt : null;
+    await inboxApi.create(prompt || keepPrompt || 'Ask me anything, anonymously', previous, asDark);
+    track('inbox_created', { reset: !!previous, after_dark: asDark });
     setConfirmReset(false);
   }, previous ? 'New link ready. The old one no longer works.' : 'Your link is ready. Share it anywhere.');
 
@@ -106,14 +113,29 @@ export default function InboxScreen() {
         !inbox.data ? (
           <Card style={{ gap: space.md }}>
             <Row gap={space.sm}><Icon name="link-outline" size={18} color={c.accent} /><T variant="headline">Make your link</T></Row>
+            {afterDarkOn && (
+              <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+                <Chip label="Everyone" icon="people-outline" active={!dark} onPress={() => setDark(false)} />
+                <Chip label="After dark" icon={dark ? 'moon' : 'moon-outline'} active={dark} onPress={() => setDark(true)} />
+              </Row>
+            )}
             <Field label="Your prompt (optional)" value={prompt} onChangeText={setPrompt} maxLength={INBOX_LIMITS.promptLength} counter={INBOX_LIMITS.promptLength} placeholder="Ask me anything, anonymously" />
+            {dark && (
+              <>
+                <T variant="caption" tone="faint">Only people who turned After dark on can open this link and send you questions. It can’t go on your profile.</T>
+                <PromptIdeas kind="ask" count={3} onPick={(text) => setPrompt(text.slice(0, INBOX_LIMITS.promptLength))} />
+              </>
+            )}
             <Button label="Create my link" icon="sparkles" loading={busy} onPress={() => create()} />
           </Card>
         ) : (
-          <Card style={{ gap: space.md, borderColor: inbox.data.open ? c.accent : c.border }}>
+          <Card style={{ gap: space.md, borderColor: inbox.data.after_dark ? NIGHT.glow : inbox.data.open ? c.accent : c.border }}>
             <Row style={{ justifyContent: 'space-between' }}>
               <T variant="headline" style={{ flex: 1 }}>{inbox.data.prompt || 'Ask me anything'}</T>
-              <Pill label={inbox.data.open ? 'Open' : 'Paused'} tone={inbox.data.open ? 'success' : 'muted'} />
+              <Row gap={space.xs}>
+                {inbox.data.after_dark ? <AfterDarkTag /> : null}
+                <Pill label={inbox.data.open ? 'Open' : 'Paused'} tone={inbox.data.open ? 'success' : 'muted'} />
+              </Row>
             </Row>
             <T variant="caption" tone="faint" selectable numberOfLines={1}>{askLink(inbox.data.id)}</T>
             <Row gap={space.sm}>
@@ -124,7 +146,7 @@ export default function InboxScreen() {
             <Row gap={space.sm}>
               <Button style={{ flex: 1 }} kind="secondary" small label={inbox.data.open ? 'Pause link' : 'Reopen link'} icon={inbox.data.open ? 'pause-outline' : 'play-outline'}
                 loading={busy} onPress={() => run(() => inboxApi.update(inbox.data!.id, { open: !inbox.data!.open }), inbox.data!.open ? 'Paused. Nobody can send until you reopen it.' : 'Open again.')} />
-              <Button style={{ flex: 1 }} kind="ghost" small label="New link" icon="refresh-outline" onPress={() => setConfirmReset(true)} />
+              <Button style={{ flex: 1 }} kind="ghost" small label="New link" icon="refresh-outline" onPress={() => { setDark(!!inbox.data?.after_dark); setPrompt(''); setConfirmReset(true); }} />
             </Row>
           </Card>
         )}
@@ -189,6 +211,16 @@ export default function InboxScreen() {
       <Sheet visible={confirmReset} onClose={() => setConfirmReset(false)} title="Make a new link?">
         <View style={{ gap: space.md }}>
           <T tone="muted">Your current link stops working straight away. Use this if your link ended up somewhere you didn’t want it.</T>
+          {afterDarkOn && (
+            <>
+              <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+                <Chip label="Everyone" icon="people-outline" active={!dark} onPress={() => setDark(false)} />
+                <Chip label="After dark" icon={dark ? 'moon' : 'moon-outline'} active={dark} onPress={() => setDark(true)} />
+              </Row>
+              <Field label="New prompt (optional)" value={prompt} onChangeText={setPrompt} maxLength={INBOX_LIMITS.promptLength} counter={INBOX_LIMITS.promptLength} placeholder={inbox.data?.prompt || 'Ask me anything, anonymously'} />
+              {dark && <PromptIdeas kind="ask" count={3} onPick={(text) => setPrompt(text.slice(0, INBOX_LIMITS.promptLength))} />}
+            </>
+          )}
           <Button label="Make a new link" icon="refresh" loading={busy} onPress={() => create(id)} />
         </View>
       </Sheet>

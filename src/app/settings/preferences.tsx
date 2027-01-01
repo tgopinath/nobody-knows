@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { toast } from '../../components/states';
 import { LangSlot } from '../../components/lang-slot';
-import { Button, Card, Chip, Divider, Field, IconButton, Row, Screen, SectionHeader, T, type IconName } from '../../components/ui';
+import { Moon } from '../../components/after-dark';
+import { Button, Card, Chip, Divider, Field, Icon, IconButton, Row, Screen, SectionHeader, T, type IconName } from '../../components/ui';
 import { api } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
 import { LANGUAGES } from '../../lib/locales';
@@ -64,6 +65,18 @@ export default function Preferences() {
         {LANGUAGES.map((l) => <Chip key={l.code} label={l.name} active={profile.language === l.code} onPress={() => patch({ language: l.code })} />)}
       </Row>
       <T variant="caption" tone="faint">Questions are in English for now. We’ll use this to bring you questions in your language.</T>
+
+      <SectionHeader title="After dark" />
+      <Card onPress={() => router.push('/settings/after-dark')} accessibilityLabel="After dark" style={{ gap: space.xs }}>
+        <Row gap={space.md}>
+          <Moon size={40} />
+          <View style={{ flex: 1 }}>
+            <T variant="bodyStrong">{profile.after_dark ? 'After dark is on' : 'After dark is off'}</T>
+            <T variant="caption" tone="faint">Bolder polls and Ask-me links: flirty, confessions, relationships, awkward truths. Off unless you turn it on.</T>
+          </View>
+          <Icon name="chevron-forward" size={18} color={c.textFaint} />
+        </Row>
+      </Card>
 
       <SectionHeader title="Notifications" />
       <Card style={{ padding: 0 }}>

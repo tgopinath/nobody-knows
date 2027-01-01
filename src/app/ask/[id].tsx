@@ -2,12 +2,14 @@ import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { AfterDarkTag } from '../../components/after-dark';
 import { EmptyState, ErrorState, Skeleton } from '../../components/states';
 import { Button, Card, Field, haptic, Icon, IconButton, Row, Screen, T } from '../../components/ui';
 import { track } from '../../lib/analytics';
 import { errorCode, errorMessage } from '../../lib/errors';
 import { checkQuestion, inboxApi, INBOX_LIMITS } from '../../lib/inbox';
 import { rememberAskedLink } from '../../lib/social';
+import { useSession } from '../../stores/session';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 
@@ -19,6 +21,7 @@ export default function Ask() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<null | 'new' | 'held'>(null);
+  const afterDarkOn = useSession((s) => s.profile?.after_dark === true);
 
   const send = async () => {
     setErr(null);
@@ -43,7 +46,10 @@ export default function Ask() {
       </Row>
       {inbox.isPending ? <Skeleton height={200} r={22} /> :
         inbox.isError ? (errorCode(inbox.error) === 'inbox_unavailable'
-          ? <EmptyState icon="construct-outline" title="Coming soon" body="Anonymous links aren’t switched on yet." />
+          ? (afterDarkOn
+            ? <EmptyState icon="construct-outline" title="Coming soon" body="Anonymous links aren’t switched on yet." />
+            // the rules hide After-dark links from people who haven't turned the mode on; we can't tell which it is
+            : <EmptyState icon="moon-outline" title="This link can’t be opened" body="It may be an After-dark link. Those open only for adults who turned on After dark in Preferences." action="About After dark" onAction={() => router.push('/settings/after-dark')} />)
           : <ErrorState message={errorMessage(inbox.error)} onRetry={() => inbox.refetch()} />) :
         !inbox.data || !inbox.data.open ? (
           <EmptyState icon="lock-closed-outline" title="This link isn’t taking questions" body="It may be paused or replaced by a new one." action="Make your own link" onAction={() => router.replace('/inbox')} />
@@ -60,6 +66,7 @@ export default function Ask() {
           </Card>
         ) : (
           <Card style={{ gap: space.md }}>
+            {inbox.data.after_dark ? <AfterDarkTag /> : null}
             <T variant="question">{inbox.data.prompt || 'Ask me anything'}</T>
             <Field label="Your question" value={text} onChangeText={setText} multiline counter={INBOX_LIMITS.maxLength} maxLength={INBOX_LIMITS.maxLength} error={err}
               placeholder="What’s something you’ve never told anyone?" />

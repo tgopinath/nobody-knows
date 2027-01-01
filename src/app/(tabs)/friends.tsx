@@ -49,7 +49,8 @@ function FindPerson() {
 function PostPollSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const polls = useQuery({ queryKey: keys.polls, queryFn: api.myPolls, enabled: visible });
-  const live = (polls.data ?? []).filter((p) => p.status === 'published' && p.visibility !== 'group');
+  // After-dark polls never go on a profile: everyone can see profiles (the rules refuse them too)
+  const live = (polls.data ?? []).filter((p) => p.status === 'published' && p.visibility !== 'group' && !p.after_dark);
   const [busy, setBusy] = useState<string | null>(null);
   const post = async (id: string, title: string) => {
     setBusy(id);

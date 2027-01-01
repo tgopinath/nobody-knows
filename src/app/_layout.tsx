@@ -99,6 +99,7 @@ function Navigator() {
           <Stack.Screen name="anon/[iid]/[sid]" />
           <Stack.Screen name="settings/privacy" />
           <Stack.Screen name="settings/preferences" />
+          <Stack.Screen name="settings/after-dark" />
         </Stack.Protected>
       </Stack>
     </>

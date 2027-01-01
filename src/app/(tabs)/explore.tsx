@@ -6,6 +6,7 @@ import { MiniQuestionCard } from '../../components/question';
 import { CardSkeleton, EmptyState, ErrorState } from '../../components/states';
 import { Chip, Icon, Row, T, type IconName } from '../../components/ui';
 import { errorMessage } from '../../lib/errors';
+import { useSession } from '../../stores/session';
 import { useCategories, useExplore } from '../../lib/queries';
 import type { SortKey } from '../../lib/types';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -27,15 +28,26 @@ function useDebounced<T>(value: T, ms = 350) {
 export default function Explore() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ category?: string; sort?: SortKey }>();
+  const params = useLocalSearchParams<{ category?: string; sort?: SortKey; dark?: string }>();
+  const afterDarkOn = useSession((s) => s.profile?.after_dark === true);
+  const [darkPicked, setDark] = useState(params.dark === '1');
+  const dark = darkPicked && afterDarkOn; // never the After dark feed unless the mode is on
   const [sort, setSort] = useState<SortKey>(params.sort ?? 'trending');
   const [category, setCategory] = useState<string | null>(params.category ?? null);
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
-  useEffect(() => { if (params.category) setCategory(params.category); if (params.sort) setSort(params.sort); }, [params.category, params.sort]);
+  // links into this tab (?category=…&sort=…&dark=1) apply once per change, during render rather than in an effect
+  const paramKey = `${params.category ?? ''}|${params.sort ?? ''}|${params.dark ?? ''}`;
+  const [seenParams, setSeenParams] = useState(paramKey);
+  if (paramKey !== seenParams) {
+    setSeenParams(paramKey);
+    if (params.category) setCategory(params.category);
+    if (params.sort) setSort(params.sort);
+    if (params.dark === '1') setDark(true);
+  }
 
   const cats = useCategories();
-  const feed = useExplore(sort, category, q);
+  const feed = useExplore(sort, category, q, 20, dark);
   const items = useMemo(() => feed.data?.pages.flat() ?? [], [feed.data]);
   const activeCat = cats.data?.find((x) => x.id === category);
 
@@ -50,6 +62,7 @@ export default function Explore() {
       </Row>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+        {afterDarkOn && <Chip label="After dark" icon={dark ? 'moon' : 'moon-outline'} active={dark} onPress={() => setDark(!dark)} />}
         {SORTS.map((s) => <Chip key={s.key} label={s.label} icon={s.icon} active={sort === s.key} onPress={() => setSort(s.key)} />)}
       </ScrollView>
 
@@ -62,6 +75,7 @@ export default function Explore() {
         ))}
       </View>
       {sort === 'most_surprising' && <T variant="caption" tone="faint">Questions with the strongest real majority. Only questions past their privacy threshold appear.</T>}
+      {dark && <T variant="caption" tone="faint">After-dark polls: only people who turned After dark on can see these. Report anything that crosses the line.</T>}
       {activeCat && <T variant="title">{activeCat.name}</T>}
     </View>
   );

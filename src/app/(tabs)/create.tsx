@@ -1,14 +1,17 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { AfterDarkTag, NIGHT, PromptIdeas } from '../../components/after-dark';
 import { EmptyState, toast } from '../../components/states';
 import { Button, Card, Chip, Field, Icon, Pill, Row, Screen, SectionHeader, T, type IconName } from '../../components/ui';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { track } from '../../lib/analytics';
+import { AFTER_DARK_PROMPTS, localized } from '../../lib/after-dark';
 import { api } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
 import { keys, useCategories } from '../../lib/queries';
 import { timeAgo } from '../../lib/time';
+import { useSession } from '../../stores/session';
 import type { QuestionType, Visibility } from '../../lib/types';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
@@ -25,6 +28,10 @@ const VIS: { key: Visibility; label: string; icon: IconName; note: string }[] = 
   { key: 'public', label: 'Public', icon: 'globe-outline', note: 'Reviewed by a moderator before it goes live. 2 per day on the free plan.' },
   { key: 'invite_only', label: 'Invite-only', icon: 'link-outline', note: 'Not listed anywhere. Only people with the link can answer.' },
 ];
+const DARK_NOTE: Partial<Record<Visibility, string>> = {
+  public: 'Goes to the After dark feed, seen only by people who turned After dark on. Reviewed by a moderator first. Counts toward your 2 a day.',
+  invite_only: 'Only people with the link who have After dark on can open it. It can’t be posted to your profile.',
+};
 const PII = /(https?:\/\/|www\.|@[a-z0-9_]{3,}|\d[\d\s-]{8,}\d)/i;
 
 export default function Create() {
@@ -41,6 +48,22 @@ export default function Create() {
   const [visibility, setVisibility] = useState<Visibility>('public');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const afterDarkOn = useSession((s) => s.profile?.after_dark === true);
+  const params = useLocalSearchParams<{ dark?: string; prompt?: string }>();
+  const [darkPicked, setDark] = useState(params.dark === '1');
+  const dark = darkPicked && afterDarkOn;
+  // a prompt picked on the After dark screen arrives as ?dark=1&prompt=<id>: apply it once
+  const [applied, setApplied] = useState<string | null>(null);
+  if (params.prompt && params.prompt !== applied) {
+    setApplied(params.prompt);
+    const p = AFTER_DARK_PROMPTS.find((x) => x.id === params.prompt && x.kind === 'poll');
+    if (p && afterDarkOn) { setDark(true); applyPrompt(localized(p.text), p.type); }
+  }
+  function applyPrompt(text: string, t: QuestionType) {
+    setTitle(text);
+    const preset = TYPES.find((x) => x.key === t);
+    if (preset) { setType(preset.key); setOptions(preset.preset); }
+  }
 
   const pickType = (t: (typeof TYPES)[number]) => { setType(t.key); setOptions(t.preset); };
   const editable = type === 'multiple_choice';
@@ -65,12 +88,12 @@ export default function Create() {
     if (!validate()) return;
     setBusy(true);
     try {
-      const id = await api.createPoll({ title, description, categoryId: categoryId!, type, options: options.map((o) => o.trim()).filter(Boolean), expiresHours: hours, visibility });
-      track('question_created', { type, visibility });
+      const id = await api.createPoll({ title, description, categoryId: categoryId!, type, options: options.map((o) => o.trim()).filter(Boolean), expiresHours: hours, visibility, afterDark: dark });
+      track('question_created', { type, visibility, after_dark: dark });
       qc.invalidateQueries({ queryKey: keys.polls });
       qc.invalidateQueries({ queryKey: keys.stats });
       setTitle(''); setDescription(''); setErrors({});
-      if (visibility === 'public') toast.success('Sent for review. You’ll see it go live in “Your polls”.');
+      if (visibility === 'public') toast.success(dark ? 'Sent for review. Once approved it shows in the After dark feed.' : 'Sent for review. You’ll see it go live in “Your polls”.');
       else { toast.success('Poll is live — share the link.'); router.push(`/question/${id}`); }
     } catch (e) {
       toast.error(errorMessage(e));
@@ -95,7 +118,22 @@ export default function Create() {
         </Row>
       </Card>
 
-      <SectionHeader title="Ask everyone a question" />
+      <SectionHeader title={dark ? 'Ask an After-dark question' : 'Ask everyone a question'} />
+      {afterDarkOn && (
+        <View style={{ gap: space.sm }}>
+          <T variant="caption" tone="muted">Audience</T>
+          <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+            <Chip label="Everyone" icon="people-outline" active={!dark} onPress={() => setDark(false)} />
+            <Chip label="After dark" icon={dark ? 'moon' : 'moon-outline'} active={dark} onPress={() => setDark(true)} />
+          </Row>
+        </View>
+      )}
+      {dark && (
+        <Card style={{ gap: space.md, borderColor: NIGHT.glow }}>
+          <Row style={{ justifyContent: 'space-between' }}><AfterDarkTag /><T variant="caption" tone="faint">Suggestive at most. Nothing explicit.</T></Row>
+          <PromptIdeas kind="poll" onPick={(text, p) => applyPrompt(text, p.type)} />
+        </Card>
+      )}
       <Field label="Question" value={title} onChangeText={setTitle} placeholder="Have you ever…?" counter={200} error={errors.title} multiline />
       <Field label="Context (optional)" value={description} onChangeText={setDescription} placeholder="A little background" counter={500} error={errors.description} />
 
@@ -136,8 +174,8 @@ export default function Create() {
 
       <View style={{ gap: space.sm }}>
         <T variant="caption" tone="muted">Visibility</T>
-        <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>{VIS.map((v) => <Chip key={v.key} label={v.label} icon={v.icon} active={visibility === v.key} onPress={() => setVisibility(v.key)} />)}</Row>
-        <T variant="caption" tone="faint">{VIS.find((v) => v.key === visibility)?.note} Private group polls arrive with Groups.</T>
+        <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>{VIS.map((v) => <Chip key={v.key} label={dark && v.key === 'public' ? 'After dark feed' : v.label} icon={dark && v.key === 'public' ? 'moon-outline' : v.icon} active={visibility === v.key} onPress={() => setVisibility(v.key)} />)}</Row>
+        <T variant="caption" tone="faint">{(dark && DARK_NOTE[visibility]) || VIS.find((v) => v.key === visibility)?.note} Private group polls arrive with Groups.</T>
       </View>
 
       <Button label={visibility === 'public' ? 'Submit for review' : 'Publish poll'} icon="send" loading={busy} onPress={submit} />
@@ -149,7 +187,10 @@ export default function Create() {
         <Card key={p.id} onPress={p.status === 'published' ? () => router.push(`/question/${p.id}`) : undefined} style={{ gap: space.sm }}>
           <T variant="bodyStrong">{p.title}</T>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Pill label={p.status.replace('_', ' ')} tone={p.status === 'published' ? 'success' : p.status === 'rejected' ? 'accent2' : 'muted'} />
+            <Row gap={space.xs}>
+              <Pill label={p.status.replace('_', ' ')} tone={p.status === 'published' ? 'success' : p.status === 'rejected' ? 'accent2' : 'muted'} />
+              {p.after_dark ? <AfterDarkTag /> : null}
+            </Row>
             <T variant="caption" tone="faint">{p.total} answers · {timeAgo(p.created_at)}</T>
           </Row>
         </Card>

@@ -11,14 +11,16 @@ import { useTheme } from '../theme/ThemeProvider';
 import { motion, radius, space, TOUCH_MIN } from '../theme/tokens';
 import { ShareButton } from './share';
 import { CardSkeleton, ErrorState, toast } from './states';
+import { AfterDarkTag } from './after-dark';
 import { Button, Card, haptic, Icon, Pill, Row, T, type IconName } from './ui';
 
-export function CategoryLabel({ q }: { q: Pick<QuestionCard, 'category_icon' | 'category_name'> }) {
+export function CategoryLabel({ q }: { q: Pick<QuestionCard, 'category_icon' | 'category_name'> & { after_dark?: boolean } }) {
   const { c } = useTheme();
   return (
-    <Row gap={6}>
+    <Row gap={6} style={{ flexWrap: 'wrap' }}>
       <Icon name={q.category_icon as IconName} size={14} color={c.accent} />
       <T variant="micro" tone="accent">{q.category_name}</T>
+      {q.after_dark ? <AfterDarkTag /> : null}
     </Row>
   );
 }
