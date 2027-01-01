@@ -42,6 +42,11 @@ service cloud.firestore {
     // • Social features (profiles, follows, chats) use a public profile id that the
     //   rules derive from the account id with a one-way hash, so no account id is
     //   ever exposed and anonymous senders can't be unmasked from the social graph.
+    // • "After dark" is an opt-in 18+ mode (nk_users.afterDark, set only together with a
+    //   fresh server-time afterDarkAt). After-dark polls (visibility 'after_dark', or
+    //   afterDark == true on invite-only/group polls) and after-dark Ask-me links
+    //   (nk_inboxes.afterDark) can be read, answered and written to only by people who
+    //   have it on, and never go on public profiles or the friends feed.
     function nkSignedIn() { return request.auth != null; }
     function nkUid() { return request.auth.uid; }
     function nkPath(coll, id) { return /databases/$(database)/documents/$(coll)/$(id); }
@@ -51,11 +56,19 @@ service cloud.firestore {
       let u = get(nkPath('nk_users', nkUid()));
       return u != null && u.data.get('ageConfirmedAt', null) != null && u.data.get('suspended', false) == false;
     }
+    // opted in to After dark (and still allowed in at all)
+    function nkAfterDark() {
+      let u = get(nkPath('nk_users', nkUid()));
+      return u != null && u.data.get('afterDark', false) == true
+        && u.data.get('ageConfirmedAt', null) != null && u.data.get('suspended', false) == false;
+    }
+    function nkIsAfterDark(q) { return q.get('afterDark', false) == true || q.get('visibility', '') == 'after_dark'; }
     function nkPremium() { return exists(nkPath('nk_premium', nkUid())); }
     function nkMember(gid) { return gid is string && exists(/databases/$(database)/documents/nk_groups/$(gid)/members/$(nkUid())); }
     function nkCanView(q) {
-      return (q.status in ['published', 'expired'] && q.visibility in ['public', 'invite_only'])
-        || (q.status in ['published', 'expired'] && q.visibility == 'group' && nkMember(q.get('groupId', null)));
+      return ((q.status in ['published', 'expired'] && q.visibility in ['public', 'invite_only', 'after_dark'])
+        || (q.status in ['published', 'expired'] && q.visibility == 'group' && nkMember(q.get('groupId', null))))
+        && (!nkIsAfterDark(q) || nkAfterDark());
     }
     function nkAnswerPath(qid) { return nkPath('nk_answers', qid + '_' + nkUid()); }
     function nkPII(s) {
@@ -107,20 +120,33 @@ service cloud.firestore {
         return d.keys().hasOnly(['nickname', 'avatarSeed', 'country', 'language', 'accountType', 'ageConfirmedAt',
                                  'onboardedAt', 'notificationPrefs', 'blockedCategoryIds', 'createdAt', 'streak', 'badges',
                                  'pollDay', 'pollCount', 'confDay', 'confCount', 'inboxDay', 'inboxCount',
-                                 'askDay', 'askCount', 'suspended'])
+                                 'askDay', 'askCount', 'suspended', 'afterDark', 'afterDarkAt'])
           && (!('nickname' in d) || d.nickname == null || (d.nickname is string && d.nickname.matches('^[A-Za-z0-9 _.-]{2,24}$')))
           && (!('country' in d) || d.country == null || (d.country is string && d.country.matches('^[A-Z]{2}$')))
           && (!('language' in d) || (d.language is string && d.language.size() <= 5))
           && (!('blockedCategoryIds' in d) || (d.blockedCategoryIds is list && d.blockedCategoryIds.size() <= 20))
-          && (!('badges' in d) || (d.badges is list && d.badges.size() <= 30));
+          && (!('badges' in d) || (d.badges is list && d.badges.size() <= 30))
+          && (!('afterDark' in d) || d.afterDark is bool)
+          && (!('afterDarkAt' in d) || d.afterDarkAt == null || d.afterDarkAt is timestamp);
+      }
+      // After dark: turning it on needs the 18+ check already done and a fresh server-time
+      // stamp (the app asks for the birth date again right before). Turning it off clears it.
+      function afterDarkOk(before, d) {
+        let changed = d.diff(before).affectedKeys().hasAny(['afterDark', 'afterDarkAt']);
+        return !changed
+          || (d.get('afterDark', false) == true && d.get('afterDarkAt', null) == request.time
+              && d.get('ageConfirmedAt', null) != null && d.get('suspended', false) == false)
+          || (d.get('afterDark', false) == false && d.get('afterDarkAt', null) == null);
       }
       allow get: if nkSignedIn() && nkUid() == uid || nkAdmin();
       allow list: if nkAdmin();
       allow create: if nkSignedIn() && nkUid() == uid && ownFieldsOk(request.resource.data)
         && request.resource.data.get('suspended', false) == false
+        && request.resource.data.get('afterDark', false) == false && request.resource.data.get('afterDarkAt', null) == null
         && request.resource.data.createdAt == request.time;
       allow update: if (nkSignedIn() && nkUid() == uid && ownFieldsOk(request.resource.data)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['suspended', 'createdAt'])
+          && afterDarkOk(resource.data, request.resource.data)
           && (resource.data.get('ageConfirmedAt', null) == null
               || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ageConfirmedAt'])))
         || nkAdmin();
@@ -177,7 +203,7 @@ service cloud.firestore {
           && d.keys().hasOnly(['title', 'titleLower', 'description', 'categoryId', 'categoryName', 'categoryIcon', 'type',
                                'options', 'optionIds', 'status', 'visibility', 'groupId', 'isOfficial', 'isPremium', 'isDaily',
                                'dailyDate', 'minResults', 'insightTemplate', 'total', 'trendDay', 'trendCount', 'shareCount',
-                               'reportCount', 'number', 'createdAt', 'publishedAt', 'expiresAt'])
+                               'reportCount', 'number', 'createdAt', 'publishedAt', 'expiresAt', 'afterDark'])
           && d.title is string && d.title.size() >= 8 && d.title.size() <= 200 && !nkPII(d.title)
           && d.titleLower == d.title.lower()
           && (d.description == null || (d.description is string && d.description.size() <= 500 && !nkPII(d.description)))
@@ -188,8 +214,12 @@ service cloud.firestore {
           && nkOptOk(d.options, 3) && nkOptOk(d.options, 4) && nkOptOk(d.options, 5)
           && d.optionIds.size() == d.options.size() && d.optionIds[0] == 'o1'
           && (d.optionIds.size() <= 2 || d.optionIds[2] == 'o3')
-          && d.visibility in ['public', 'invite_only', 'group']
-          && d.status == (d.visibility == 'public' ? 'pending_review' : 'published')
+          && d.visibility in ['public', 'invite_only', 'group', 'after_dark']
+          && d.status == (d.visibility in ['public', 'after_dark'] ? 'pending_review' : 'published')
+          // After dark: the feed kind is always tagged; links and groups may be tagged; only if you have it on
+          && d.get('afterDark', false) is bool
+          && (d.visibility != 'after_dark' || d.get('afterDark', false) == true)
+          && (d.get('afterDark', false) == false || (d.visibility in ['after_dark', 'invite_only', 'group'] && nkAfterDark()))
           && d.isOfficial == false && d.isPremium == false && d.isDaily == false && d.dailyDate == null
           && d.minResults == (d.visibility == 'group' ? 5 : 20)
           && d.insightTemplate == null
@@ -200,13 +230,15 @@ service cloud.firestore {
           && (d.visibility != 'group' || nkMember(d.groupId))
           && (d.visibility == 'group' || d.groupId == null)
           && author != null && author.data.uid == nkUid()
-          && (d.visibility != 'public' || nkDayCounter('pollCount', 'pollDay', nkPremium() ? 10 : 2));
+          && (!(d.visibility in ['public', 'after_dark']) || nkDayCounter('pollCount', 'pollDay', nkPremium() ? 10 : 2));
       }
 
       allow get: if nkSignedIn() && (nkCanView(resource.data) || nkAdmin()
         || (exists(nkPath('nk_pollAuthors', qid)) && get(nkPath('nk_pollAuthors', qid)).data.uid == nkUid()));
-      // list queries must filter status == published and visibility == public
-      allow list: if (nkSignedIn() && resource.data.status == 'published' && resource.data.visibility == 'public') || nkAdmin();
+      // list queries must filter status == published and visibility == public (or == after_dark, for people who have it on)
+      allow list: if (nkSignedIn() && resource.data.status == 'published'
+          && (resource.data.visibility == 'public' || (resource.data.visibility == 'after_dark' && nkAfterDark())))
+        || nkAdmin();
       allow create: if nkAdmin() || (nkSignedIn() && pollCreate());
       allow update: if nkAdmin() || (nkSignedIn() && nkCanView(resource.data)
         && (voterBump() || topStat() || shareBump() || reportBump()));
@@ -224,7 +256,8 @@ service cloud.firestore {
 
     match /nk_tallies/{qid} {
       allow get: if nkSignedIn() && (nkAdmin() || (exists(nkAnswerPath(qid))
-        && get(nkPath('nk_questions', qid)).data.total >= get(nkPath('nk_questions', qid)).data.minResults));
+        && get(nkPath('nk_questions', qid)).data.total >= get(nkPath('nk_questions', qid)).data.minResults
+        && (!nkIsAfterDark(get(nkPath('nk_questions', qid)).data) || nkAfterDark())));
       allow list: if nkAdmin();
       allow create: if nkAdmin() || (nkSignedIn() && request.resource.data.keys().hasOnly(['counts'])
         && request.resource.data.counts == {} && !exists(nkPath('nk_questions', qid)) && existsAfter(nkPath('nk_questions', qid)));
@@ -352,6 +385,7 @@ service cloud.firestore {
     function nkInboxOwner(iid) {
       return exists(nkPath('nk_inboxOwners', iid)) && get(nkPath('nk_inboxOwners', iid)).data.uid == nkUid();
     }
+    function nkDarkLink(iid) { return exists(nkPath('nk_inboxes', iid)) && get(nkPath('nk_inboxes', iid)).data.get('afterDark', false) == true; }
     function nkInboxPath(iid, sub, id) { return /databases/$(database)/documents/nk_inboxes/$(iid)/$(sub)/$(id); }
 
     match /nk_inboxOwners/{iid} {
@@ -364,11 +398,14 @@ service cloud.firestore {
     }
     match /nk_inboxes/{iid} {
       function promptOk(d) { return d.prompt is string && d.prompt.size() <= 80 && !nkPII(d.prompt); }
-      allow get: if nkSignedIn();
+      // an After-dark link opens only for people who have After dark on (and its owner)
+      allow get: if nkSignedIn() && (resource.data.get('afterDark', false) == false || nkInboxOwner(iid) || nkAfterDark());
       allow list: if false;
       allow create: if nkSignedIn() && nkUserReady() && iid.matches('^[A-Za-z0-9]{12}$')
-        && request.resource.data.keys().hasOnly(['open', 'prompt', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['open', 'prompt', 'createdAt', 'afterDark'])
         && request.resource.data.open == true && promptOk(request.resource.data)
+        && request.resource.data.get('afterDark', false) is bool
+        && (request.resource.data.get('afterDark', false) == false || nkAfterDark())
         && request.resource.data.createdAt == request.time
         && getAfter(nkPath('nk_inboxOwners', iid)).data.uid == nkUid()
         && nkDayCounter('inboxCount', 'inboxDay', 3);
@@ -393,6 +430,7 @@ service cloud.firestore {
           && request.resource.data.sender == nkSender(iid)
           && request.resource.data.createdAt == request.time
           && get(nkPath('nk_inboxes', iid)).data.open == true
+          && (get(nkPath('nk_inboxes', iid)).data.get('afterDark', false) == false || nkAfterDark())
           && !exists(nkInboxPath(iid, 'blocked', nkSender(iid)))
           && rateOk(iid, mid)
           && nkDayCounter('askCount', 'askDay', 40);
@@ -562,7 +600,8 @@ service cloud.firestore {
           && d.bio is string && d.bio.size() <= 150 && !nkPII(d.bio)
           && d.private is bool
           && (d.askLinkId == null || d.askLinkId == oldLink
-              || (d.askLinkId is string && nkInboxOwner(d.askLinkId)));
+              || (d.askLinkId is string && nkInboxOwner(d.askLinkId)
+                  && !nkDarkLink(d.askLinkId)));
       }
       allow get: if nkSignedIn() && (pid == nkMe() || !nkBlocked(pid, nkMe()) || nkAdmin());
       allow list: if nkAdmin(); // find people by handle (nk_handles), never by browsing
@@ -619,7 +658,8 @@ service cloud.firestore {
         allow delete: if nkSignedIn() && pid == nkMe();
         allow update: if false;
       }
-      // feed items: a poll the author chose to put on their profile, or their open ask link
+      // feed items: a poll the author chose to put on their profile, or their open ask link.
+      // After-dark polls and links never go here: profiles and the feed are seen by everyone.
       match /posts/{postId} {
         allow get, list: if nkSignedIn() && nkCanSee(pid);
         allow create: if nkSignedIn() && pid == nkMe() && nkUserReady()
@@ -631,9 +671,11 @@ service cloud.firestore {
                && get(nkPath('nk_pollAuthors', postId)).data.uid == nkUid()
                && get(nkPath('nk_questions', postId)).data.status == 'published'
                && get(nkPath('nk_questions', postId)).data.visibility in ['public', 'invite_only']
+               && get(nkPath('nk_questions', postId)).data.get('afterDark', false) == false
                && request.resource.data.title == get(nkPath('nk_questions', postId)).data.title)
            || (request.resource.data.kind == 'ask' && postId == 'ask_' + request.resource.data.ref
-               && nkInboxOwner(request.resource.data.ref) && !nkPII(request.resource.data.title)));
+               && nkInboxOwner(request.resource.data.ref) && !nkPII(request.resource.data.title)
+               && !nkDarkLink(request.resource.data.ref)));
         allow delete: if nkSignedIn() && pid == nkMe();
         allow update: if false;
       }
