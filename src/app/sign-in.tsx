@@ -7,6 +7,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { Wordmark } from '../components/brand';
+import { LangSlot } from '../components/lang-slot';
 import { Sheet, toast } from '../components/states';
 import { Button, Field, Icon, Row, Screen, T } from '../components/ui';
 import { track } from '../lib/analytics';
@@ -93,7 +94,7 @@ export default function SignIn() {
   return (
     <Screen edges={['top', 'bottom']} contentStyle={{ minHeight: '100%', justifyContent: 'space-between' }}>
       <View style={{ gap: space.xl, paddingTop: space.xxxl }}>
-        <Wordmark size={18} />
+        <Row style={{ justifyContent: 'space-between' }}><Wordmark size={18} /><LangSlot /></Row>
         <T variant="display">Be honest.{'\n'}Stay anonymous.</T>
         <T tone="muted" variant="headline">No real names. Nobody sees who answered what.</T>
       </View>

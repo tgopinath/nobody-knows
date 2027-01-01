@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { Avatar } from '../../components/brand';
 import { Sheet, Skeleton, toast } from '../../components/states';
+import { LangSlot } from '../../components/lang-slot';
 import { Button, Card, Divider, Field, Icon, ListItem, Pill, Row, Screen, SectionHeader, T, type IconName } from '../../components/ui';
 import { useStats } from '../../lib/queries';
 import { EmailAuthProvider, linkWithCredential } from 'firebase/auth';
@@ -68,7 +69,7 @@ export default function Profile() {
 
   return (
     <Screen>
-      <T variant="display">Profile</T>
+      <Row style={{ justifyContent: 'space-between' }}><T variant="display">Profile</T><LangSlot /></Row>
       <Card style={{ gap: space.lg }}>
         <Row gap={space.lg}>
           <Avatar seed={profile?.avatar_seed ?? 'nk'} size={64} />

@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { toast } from '../../components/states';
+import { LangSlot } from '../../components/lang-slot';
 import { Button, Card, Chip, Divider, Field, IconButton, Row, Screen, SectionHeader, T, type IconName } from '../../components/ui';
 import { api } from '../../lib/api';
 import { errorMessage } from '../../lib/errors';
@@ -49,7 +50,7 @@ export default function Preferences() {
 
   return (
     <Screen>
-      <Row gap={space.md}><IconButton icon="chevron-back" label="Back" onPress={() => router.back()} /><T variant="title">Preferences</T></Row>
+      <Row gap={space.md}><IconButton icon="chevron-back" label="Back" onPress={() => router.back()} /><View style={{ flex: 1 }}><T variant="title">Preferences</T></View><LangSlot /></Row>
 
       <SectionHeader title="Theme" />
       <Row gap={space.sm}>{(['dark', 'light', 'system'] as const).map((t) => <Chip key={t} label={t[0].toUpperCase() + t.slice(1)} active={theme === t} onPress={() => setTheme(t)} />)}</Row>
@@ -58,7 +59,7 @@ export default function Preferences() {
       <Field label="Shown only in private groups" value={nickname} onChangeText={setNickname} maxLength={24} placeholder="Anonymous" autoCapitalize="none" />
       <Button kind="secondary" label="Save nickname" small full={false} loading={busy} onPress={saveNick} />
 
-      <SectionHeader title="Language" />
+      <SectionHeader title="Question language" />
       <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
         {LANGUAGES.map((l) => <Chip key={l.code} label={l.name} active={profile.language === l.code} onPress={() => patch({ language: l.code })} />)}
       </Row>

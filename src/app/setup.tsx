@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { toast } from '../components/states';
+import { LangSlot } from '../components/lang-slot';
 import { Button, Chip, Field, Icon, Row, Screen, T } from '../components/ui';
 import { track } from '../lib/analytics';
 import { AGE_LOCK_KEY, checkAge, lockActive } from '../lib/age';
@@ -54,7 +55,7 @@ export default function Setup() {
 
   return (
     <Screen edges={['top', 'bottom']}>
-      <T variant="display">A few quick things</T>
+      <Row style={{ justifyContent: 'space-between' }}><View style={{ flexShrink: 1 }}><T variant="display">A few quick things</T></View><LangSlot /></Row>
       <T tone="muted">No real name needed. This is never shown next to your answers.</T>
 
       <View style={{ gap: space.sm }}>

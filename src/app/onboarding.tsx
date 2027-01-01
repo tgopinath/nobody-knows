@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Wordmark } from '../components/brand';
+import { LangSlot } from '../components/lang-slot';
 import { Button, Icon, Row, T, type IconName } from '../components/ui';
 import { usePrefs } from '../stores/prefs';
 import { useTheme } from '../theme/ThemeProvider';
@@ -40,7 +41,10 @@ export default function Onboarding() {
       <View style={{ width: pageW, alignSelf: 'center', flex: 1 }}>
         <Row style={{ paddingHorizontal: space.xl, justifyContent: 'space-between' }}>
           <Wordmark size={15} />
-          {!last && <Button kind="ghost" label="Skip" full={false} small onPress={() => { setSeen(); router.replace('/sign-in'); }} />}
+          <Row>
+            {!last && <Button kind="ghost" label="Skip" full={false} small onPress={() => { setSeen(); router.replace('/sign-in'); }} />}
+            <LangSlot />
+          </Row>
         </Row>
         <ScrollView ref={ref} horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={{ flex: 1 }}
           onLayout={(e) => setPagerH(e.nativeEvent.layout.height)}
